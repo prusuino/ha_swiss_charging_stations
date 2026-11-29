@@ -10,6 +10,9 @@ from .const import CONF_MIN_POWER_KW, CONF_RADIUS_KM, DEFAULT_MIN_POWER_KW
 from .device import device_info, entry_suffix
 from .localization import t
 
+# Setting a value only stores an option of the config entry: nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -20,7 +23,7 @@ async def async_setup_entry(
 class MinPowerNumber(NumberEntity):
     """Minimum power (kW) — stations below this are hidden from the map."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "kW"
     _attr_native_min_value = 0
     _attr_native_max_value = 350

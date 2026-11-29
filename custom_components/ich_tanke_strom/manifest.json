@@ -13,7 +13,7 @@
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/prusuino/ha_swiss_charging_stations/issues",
-  "quality_scale": "bronze",
+  "quality_scale": "silver",
   "requirements": [],
   "version": "1.16.0"
 }

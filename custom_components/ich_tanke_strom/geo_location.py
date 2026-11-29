@@ -36,6 +36,9 @@ ATTRIBUTION = "Data: ich-tanke-strom.ch (BFE / EnergieSchweiz / swisstopo)"
 
 _UNIQUE_ID_PREFIX = f"{DOMAIN}_loc_"
 
+# Read-only entities fed by the entry's coordinator: nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 def _entry_unique_id_prefix(entry_id: str) -> str:
     """Unique-id prefix of one config entry's markers. The entry id is part of
@@ -149,7 +152,7 @@ class ChargingSiteEvent(GeolocationEvent):
     _attr_source = SOURCE
     _attr_attribution = ATTRIBUTION
     _attr_unit_of_measurement = UnitOfLength.KILOMETERS
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     # Hidden from Home Assistant's auto-generated default dashboard map (which
     # otherwise draws every geo_location entity in the system) — still shown
     # on a Map card that references them by source, which does not go through

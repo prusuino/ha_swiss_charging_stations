@@ -28,6 +28,9 @@ from .coordinator import IchTankeStromCoordinator
 from .device import device_info, entry_suffix
 from .localization import t
 
+# Setting a value only stores an option of the config entry: nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
@@ -49,7 +52,7 @@ class _FilterSelect(CoordinatorEntity[IchTankeStromCoordinator], SelectEntity):
     the availability sensor's does (number.py explains why). First creation
     only; existing entities keep their id."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _option_key: str
 
     def __init__(self, hass: HomeAssistant, coordinator: IchTankeStromCoordinator, entry: ConfigEntry) -> None:

@@ -50,6 +50,9 @@ ATTRIBUTION = "Data: ich-tanke-strom.ch (BFE / EnergieSchweiz / swisstopo)"
 PRICE_ATTRIBUTION = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
 PRICE_UNIT = "CHF/kWh"
 
+# Read-only entities fed by the entry's coordinator: nothing to limit.
+PARALLEL_UPDATES = 0
+
 
 def _opening_hours_display(data: dict, hass) -> str | None:
     """Localized one-line weekly opening schedule ('Mo–Fr 08:00–20:00 ·
@@ -233,7 +236,7 @@ class ChargingStationsFreeSensor(CoordinatorEntity[IchTankeStromCoordinator], Se
     """Number of available charging stations within the configured radius that
     match the current filters (minimum power / plug type / operator)."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:ev-station"
@@ -284,7 +287,7 @@ class CheapestStationSensor(CoordinatorEntity[IchTankeStromCoordinator], SensorE
     Only the energy price is compared; a time fee or a fee per session shows
     in the price text of each site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = PRICE_ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PRICE_UNIT
@@ -334,7 +337,7 @@ class EnergyPriceSensor(CoordinatorEntity, SensorEntity):
     per session, where the text names them, are attributes. Unknown while
     the operator publishes no price."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = PRICE_ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PRICE_UNIT
@@ -373,7 +376,7 @@ class ChargingStationsPlugTypeFreeSensor(CoordinatorEntity[IchTankeStromCoordina
     to Type 2 without the CCS sensor dropping to 0. Created per plug type
     selected in the integration's Configure dialog."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:ev-plug-ccs2"
@@ -413,7 +416,7 @@ class FavoriteStationSensor(CoordinatorEntity[FavoriteStationCoordinator], Senso
     """Current status of a single pinned favorite charging station,
     independent of any location or radius."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
@@ -488,7 +491,7 @@ class FavoriteStationPowerSensor(CoordinatorEntity[FavoriteStationCoordinator], 
     """Maximum charging power (kW) available at this favorite station, as its
     own graphable/tile-able sensor rather than a status-sensor attribute."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
@@ -512,7 +515,7 @@ class FavoriteStationPowerSensor(CoordinatorEntity[FavoriteStationCoordinator], 
 class FavoriteStationPlugTypeSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
     """Plug type(s) available at this favorite station."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:power-plug-outline"
 
@@ -533,7 +536,7 @@ class FavoriteStationPlugTypeSensor(CoordinatorEntity[FavoriteStationCoordinator
 class FavoriteStationOperatorSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
     """Operator of this favorite station."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:domain"
 
@@ -555,7 +558,7 @@ class FavoriteStationIdSensor(CoordinatorEntity[FavoriteStationCoordinator], Sen
     entity for easy copy/reference from a dashboard, e.g. to set up another
     favorite for the same station elsewhere."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:identifier"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -582,7 +585,7 @@ class FavoriteStationPriceSensor(CoordinatorEntity[FavoriteStationCoordinator], 
     quarter of Swiss sites publish a price; the rest show a localized
     "not published"."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
     _attr_icon = "mdi:cash"
 
@@ -622,7 +625,7 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
     also get their own sensors below, mirroring what a single favorite
     station gets, since attributes alone aren't convenient for dashboards."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:ev-station"
@@ -716,7 +719,7 @@ class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator
     broken 24h site (the source has no opening-hours data, see
     coordinator.site_status)."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     _ICONS = {
@@ -758,7 +761,7 @@ class FavoriteLocationPriceSensor(CoordinatorEntity[FavoriteLocationCoordinator]
     FavoriteStationPriceSensor. Site-level by nature: every connector at a
     site carries the same published price."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
     _attr_icon = "mdi:cash"
 
@@ -787,7 +790,7 @@ class FavoriteLocationPlugAvailableSensor(CoordinatorEntity[FavoriteLocationCoor
     site, matching the bundled card's visible-plug-types filter. Created
     automatically, one per plug type present at the site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:ev-plug-ccs2"
@@ -826,7 +829,7 @@ class FavoriteLocationPlugAvailableSensor(CoordinatorEntity[FavoriteLocationCoor
 class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Current status of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
 
     def __init__(
@@ -861,7 +864,7 @@ class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCo
 class FavoriteLocationConnectorPowerSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Charging power (kW) of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_device_class = SensorDeviceClass.POWER
     _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
@@ -894,7 +897,7 @@ class FavoriteLocationConnectorPowerSensor(CoordinatorEntity[FavoriteLocationCoo
 class FavoriteLocationConnectorPlugTypeSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Plug type(s) of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:power-plug-outline"
 
@@ -925,7 +928,7 @@ class FavoriteLocationConnectorPlugTypeSensor(CoordinatorEntity[FavoriteLocation
 class FavoriteLocationConnectorOperatorSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Operator of one specific connector at a favorite site."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:domain"
 
@@ -957,7 +960,7 @@ class FavoriteLocationConnectorIdSensor(CoordinatorEntity[FavoriteLocationCoordi
     dashboard — e.g. to set up an individual favorite for just this
     connector elsewhere."""
 
-    _attr_has_entity_name = False
+    _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
     _attr_icon = "mdi:identifier"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
