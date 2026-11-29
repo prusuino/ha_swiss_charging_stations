@@ -19,7 +19,7 @@ A Home Assistant custom integration that shows real-time availability of public 
 - **About 19,000 charging points with live status**: from ich-tanke-strom.ch, refreshed every 5 minutes, no account or key.
 - **Three ways to use it**: a radius overview with map markers and an available count, a favorite station, or a favorite site with a sensor for every connector.
 - **Filters that apply at once**: minimum power, plug type, status and operator are entities — change them on the dashboard, no reconfiguring.
-- **Prices where published**: the ad-hoc price from the Swiss eMobility price dataset.
+- **Prices where published**: the ad-hoc price from the Swiss eMobility price dataset, as text and as a number per kWh, and the cheapest station with a free charge point within your radius.
 - **A card for your charger**: status boxes per connector, opening hours, accessibility and renewable energy, with a visual editor.
 - **Built for the automation editor**: triggers (favorite became available, favorite became occupied, available count crossed a threshold), conditions (favorite is available / occupied) and a blueprint that tells you when your favorite is free — no templates needed.
 - **A dashboard without building one**: the bundled strategy brings Map and Charging stations views.
@@ -42,6 +42,7 @@ ich-tanke-strom.ch operates a public WFS/GeoServer API covering roughly **19,000
 | `geo_location.charging_station_...` (English) / `geo_location.ladestation_...` (German) — see [Addressing the map markers](#addressing-the-map-markers) | Geo-location | One per matching charging **site** (connectors at the same location are grouped, so multi-charger sites don't stack indistinguishable markers). State = distance from your configured location (km). The map label shows availability — "6/7 available" for multi-connector sites, the plain status for single chargers — refreshed live on every update; the marker goes unavailable while the data source is unreachable. Attributes: available/total count, max power (kW), plug types, operator, address, opening hours. |
 | `sensor.charging_stations_available_<radius>km_<id>` | Sensor | Count of currently available stations matching the active filters within the radius. Attributes include totals, active filter values, the plug types/operators found in range, and `available_by_plug_type` — the available count per plug type as a dictionary. |
 | `sensor.charging_stations_available_<radius>km_<id>_<plug>` | Sensor | Optional, one per plug type selected in the integration's **Configure** dialog (e.g. `..._ccs2`, `..._type2_cable`): count of available charge points offering that plug type. Respects the minimum-power and operator filters but ignores the live plug-type/status filters — filtering the map to Type 2 doesn't zero your "free CCS" count. |
+| `sensor.charging_stations_cheapest_<radius>km_<id>` | Sensor | The lowest published price per kWh (CHF/kWh) among the sites within the radius that have a free charge point right now and pass the minimum-power, plug-type and operator filters. Attributes: `station_name`, `operator`, `street`, `city`, `price` (the full price text), `available`, `distance_km`, `sites_with_price` and `cheapest`, the five cheapest sites as a list. Unknown while no such site publishes a price. Only the energy price is compared: a time fee or a fee per session shows in the price text. |
 | `number.charging_stations_min_power_kw_<radius>km_<id>` | Number | Minimum power filter (kW) — e.g. set to 50 to only show fast chargers. Takes effect immediately. |
 | `select.charging_stations_plug_type_<radius>km_<id>` | Select | Plug type filter, options discovered dynamically from stations in range (e.g. CCS, Type 2, CHAdeMO). |
 | `select.charging_stations_status_<radius>km_<id>` | Select | Availability filter: all / available only / occupied only. |
@@ -90,6 +91,7 @@ The map markers are the one kind of entity without a fixed entity id: Home Assis
 | `sensor.charging_station_favorite_<name>_<id>_operator` | Sensor | The station's operator. |
 | `sensor.charging_station_favorite_<name>_<id>_station_id` | Sensor | The station's EvseID (diagnostic). |
 | `sensor.charging_station_favorite_<name>_<id>_price` | Sensor | The published ad-hoc (direct payment) price, e.g. "0.57 CHF/kWh" — kept as the source's free-text since some operators add time components ("+ 0.25 CHF/Min (> 1h)"). Only about a quarter of Swiss sites publish a price; the rest show a localized "Not published". Raw value (or none) as a `price` attribute. See [Data source & license](#data-source--license). |
+| `sensor.charging_station_favorite_<name>_<id>_price_kwh` | Sensor | The price per kWh as a number (CHF/kWh), read from the price text, for graphs, comparisons and automations. Attributes: `price` (the full text), `per_minute` and `per_minute_after_minutes` (the time fee and from when it applies), `per_session`. Unknown while the operator publishes no price. |
 
 `<name>` is the favorite's name as a slug (`migros_aarau`) and `<id>` the entry's four-character tag, as for the radius entities above — two favorites can share a name, the tag keeps their entities apart: `sensor.charging_station_favorite_migros_aarau_7f3a_power_kw`. Suggested on first creation only; favorites set up with version 1.10 or earlier keep their ids.
 
@@ -108,6 +110,7 @@ The [dashboard strategy](#dashboard) below lays all of them out for you, without
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of connector `<n>`. |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The connector's own EvseID (diagnostic). |
 | `sensor.charging_station_favorite_location_<name>_<id>_price` | Sensor | The site's published ad-hoc price — same behavior as the single-favorite price sensor above. |
+| `sensor.charging_station_favorite_location_<name>_<id>_price_kwh` | Sensor | The site's price per kWh as a number — same behavior as the single-favorite sensor above. |
 
 `<name>` and `<id>` as for a favorite station: the site's name as a slug plus the entry's four-character tag, e.g. `sensor.charging_station_favorite_location_migros_aarau_7f3a_connector_1_status`. One set of these five per connector is created automatically (e.g. a site with 6 connectors gets 6×5 = 30 connector sensors, plus the summary sensor above). The [dashboard strategy](#dashboard) below renders the site's summary and per-connector state without you building a card by hand.
 

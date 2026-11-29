@@ -46,7 +46,7 @@ from .const import (
 )
 from .ocpi import OcpiCache, get_ocpi_cache
 from .oicp import OicpCache, get_oicp_cache
-from .prices import annotate_prices, get_price_cache
+from .prices import annotate_prices, energy_price, get_price_cache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -553,6 +553,37 @@ def apply_filters(
     return result
 
 
+CHEAPEST_LIST_LENGTH = 5
+
+
+def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
+    """Sites with a free charge point and a published price per kWh, the
+    cheapest first and the nearer one first among equals.
+
+    Only the energy price is compared: a time fee or a fee per session is
+    part of the price text, not of the order."""
+    sites = []
+    for location_id, site in locations.items():
+        per_kwh = energy_price(site.get("price"))
+        if per_kwh is None or not site.get("count_available"):
+            continue
+        sites.append(
+            {
+                "location_id": location_id,
+                "name": site.get("station_name"),
+                "operator": site.get("operator"),
+                "street": site.get("street"),
+                "city": site.get("city"),
+                "price_kwh": per_kwh,
+                "price": site.get("price"),
+                "available": site.get("count_available"),
+                "distance_km": site.get("distance_km"),
+            }
+        )
+    sites.sort(key=lambda s: (s["price_kwh"], s["distance_km"] if s["distance_km"] is not None else float("inf")))
+    return sites
+
+
 class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
     """Fetches charging stations within the configured radius and applies the
     current (live-adjustable) filters from the config entry's options."""
@@ -616,9 +647,24 @@ class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
             for p in s["plugs"]:
                 available_by_plug_type[p] = available_by_plug_type.get(p, 0) + 1
 
+        # The cheapest sites with a free charge point. Like the per-plug
+        # counts they ignore the status filter (free is what is asked for),
+        # but keep the plug type: a cheaper site is of no use without a
+        # plug that fits.
+        chargeable = apply_filters(
+            all_stations,
+            options.get(CONF_MIN_POWER_KW, DEFAULT_MIN_POWER_KW),
+            options.get(CONF_PLUG_TYPE, FILTER_ALL),
+            FILTER_ALL,
+            options.get(CONF_OPERATOR, FILTER_ALL),
+        )
+        priced_sites = cheapest_sites(group_by_location(chargeable))
+
         return {
             "all_stations": all_stations,
             "filtered_stations": filtered,
+            "cheapest_sites": priced_sites[:CHEAPEST_LIST_LENGTH],
+            "count_priced_available_sites": len(priced_sites),
             # One entry per physical site (connectors that pass the filters,
             # grouped) — the map shows these instead of per-connector markers.
             "filtered_locations": group_by_location(filtered),
