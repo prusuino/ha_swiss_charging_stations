@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.17.0 — 2026-11-29
 
 - **Quality scale Silver.** The test suite now covers the whole integration (complete entries from setup to unload for a radius overview, a favorite charge point and a favorite site; the live filters, the map markers and their migration, the per-plug sensors, every path of the setup and reconfigure dialogs, the price cache, the diagnostics download and the conditions): 98 % of statements and branches, and the test workflow fails below 95 %. The entities declare `has_entity_name` and `PARALLEL_UPDATES`; the manifest declares the **silver** tier. Entity ids stay as they are. Entity names stay as they are on Home Assistant 2026.10 and newer; on an older version the device name is now put in front of the name of the sensors, the number and the selects. Map markers keep their name on every version.
 
