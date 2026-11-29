@@ -57,6 +57,43 @@ _PRICE_ROW = re.compile(
 _STATION_IDS = re.compile(r"stationids=([^\"&]+)")
 
 
+_NUMBER = r"(\d+(?:[.,]\d+)?)"
+_PER_KWH = re.compile(_NUMBER + r"\s*CHF/kWh", re.I)
+_PER_MINUTE = re.compile(_NUMBER + r"\s*CHF/Min(?:\s*\(>\s*" + _NUMBER + r"\s*(h|min)\))?", re.I)
+_PER_SESSION = re.compile(_NUMBER + r"\s*CHF/charge", re.I)
+
+
+def _number(text: str) -> float:
+    return float(text.replace(",", "."))
+
+
+def price_parts(text: str | None) -> dict[str, float | int | None]:
+    """The numbers in a published price text such as
+    "0.69 CHF/kWh + 0.25 CHF/Min (> 1h) + 1 CHF/charge".
+
+    per_kwh: the energy price; per_minute: the time fee, charged from
+    per_minute_after_minutes on (None = from the start); per_session: the fee
+    per charging session. A part the text does not name is None."""
+    text = text or ""
+    energy = _PER_KWH.search(text)
+    minute = _PER_MINUTE.search(text)
+    session = _PER_SESSION.search(text)
+    after = None
+    if minute and minute.group(2):
+        after = round(_number(minute.group(2)) * (60 if minute.group(3).lower() == "h" else 1))
+    return {
+        "per_kwh": _number(energy.group(1)) if energy else None,
+        "per_minute": _number(minute.group(1)) if minute else None,
+        "per_minute_after_minutes": after,
+        "per_session": _number(session.group(1)) if session else None,
+    }
+
+
+def energy_price(text: str | None) -> float | None:
+    """The price per kWh in a published price text, None if it names none."""
+    return price_parts(text)["per_kwh"]
+
+
 def _parse_prices(data: dict) -> tuple[dict[str, str], dict[str, str]]:
     """Extract price text per site from the GeoJSON's popup HTML. Returns
     (by_evse_id, by_charging_station_id)."""

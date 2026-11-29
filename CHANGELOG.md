@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Cheapest available charging station.** Every radius entry has a new sensor with the lowest published price per kWh among the sites that have a free charge point right now. It follows the minimum-power, plug-type and operator filters; its attributes name the site (name, operator, address, price text, free charge points, distance) and list the five cheapest sites. Only the energy price is compared: a time fee or a fee per session stays visible in the price text.
+- **Price per kWh as a number.** Every favorite station and favorite site has a second price sensor in CHF/kWh, read from the published price text, so the price can be graphed, compared and used in automations. The time fee, from when it applies and the fee per session are attributes. The existing price sensor with the full text stays as it is.
+- No additional requests: both use the price data the integration already loads.
+
 ## 1.15.2 — 2026-11-24
 
 - **Diagnostics without distances.** The diagnostics download no longer contains distances: the state of the map markers (their distance from the home zone), distance sensors and every distance field are redacted, like the coordinates already were. The points they lead to are public, so a handful of distances was enough to work out where they were measured from. If you posted a diagnostics file publicly, consider removing it.

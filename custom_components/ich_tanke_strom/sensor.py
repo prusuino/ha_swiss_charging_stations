@@ -42,10 +42,13 @@ from .coordinator import (
     weekly_opening_periods,
 )
 from .device import device_info, entry_suffix
+from .prices import price_parts
 from .localization import localized_accessibility, localized_site_status, localized_status, t, weekday_short
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data: ich-tanke-strom.ch (BFE / EnergieSchweiz / swisstopo)"
+PRICE_ATTRIBUTION = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
+PRICE_UNIT = "CHF/kWh"
 
 
 def _opening_hours_display(data: dict, hass) -> str | None:
@@ -88,7 +91,13 @@ async def async_setup_entry(
         operator_sensor = FavoriteStationOperatorSensor(hass, coordinator, entry)
         id_sensor = FavoriteStationIdSensor(hass, coordinator, entry)
         price_sensor = FavoriteStationPriceSensor(hass, coordinator, entry)
-        async_add_entities([status_sensor, power_sensor, plug_sensor, operator_sensor, id_sensor, price_sensor])
+        name = _favorite_name(entry, coordinator.data or {})
+        price_kwh_sensor = EnergyPriceSensor(
+            hass, coordinator, entry, f"sensor.charging_station_favorite_{slugify(name)}_{entry_suffix(entry)}_price_kwh"
+        )
+        async_add_entities(
+            [status_sensor, power_sensor, plug_sensor, operator_sensor, id_sensor, price_sensor, price_kwh_sensor]
+        )
 
         return
 
@@ -102,7 +111,10 @@ async def async_setup_entry(
         summary_sensor = FavoriteLocationSensor(hass, location_coordinator, entry)
         status_sensor = FavoriteLocationStatusSensor(hass, location_coordinator, entry, site_slug)
         price_sensor = FavoriteLocationPriceSensor(hass, location_coordinator, entry, site_slug)
-        async_add_entities([summary_sensor, status_sensor, price_sensor])
+        price_kwh_sensor = EnergyPriceSensor(
+            hass, location_coordinator, entry, f"sensor.charging_station_favorite_location_{site_slug}_price_kwh"
+        )
+        async_add_entities([summary_sensor, status_sensor, price_sensor, price_kwh_sensor])
 
         known_connectors: dict[str, list] = {}
         known_plug_sensors: dict[str, FavoriteLocationPlugAvailableSensor] = {}
@@ -169,7 +181,9 @@ async def async_setup_entry(
         return
 
     coordinator: IchTankeStromCoordinator = entry.runtime_data
-    async_add_entities([ChargingStationsFreeSensor(hass, coordinator, entry)])
+    async_add_entities(
+        [ChargingStationsFreeSensor(hass, coordinator, entry), CheapestStationSensor(hass, coordinator, entry)]
+    )
 
     # Dedicated per-plug-type available-count sensors, chosen in the
     # integration's Configure dialog. Synced live: selecting a type adds its
@@ -258,6 +272,97 @@ class ChargingStationsFreeSensor(CoordinatorEntity[IchTankeStromCoordinator], Se
             # and status filters (see coordinator), for templates without a
             # dedicated per-plug-type sensor.
             "available_by_plug_type": data.get("available_by_plug_type", {}),
+        }
+
+
+class CheapestStationSensor(CoordinatorEntity[IchTankeStromCoordinator], SensorEntity):
+    """The lowest published price per kWh among the sites within the radius
+    that have a free charge point right now and pass the minimum-power,
+    plug-type and operator filters. The attributes name the site and list
+    the next cheapest ones. Unknown while no such site publishes a price.
+
+    Only the energy price is compared; a time fee or a fee per session shows
+    in the price text of each site."""
+
+    _attr_has_entity_name = False
+    _attr_attribution = PRICE_ATTRIBUTION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PRICE_UNIT
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:cash"
+
+    def __init__(self, hass: HomeAssistant, coordinator: IchTankeStromCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_name = t("sensor_cheapest_name", hass)
+        self._attr_unique_id = f"{entry.entry_id}_cheapest"
+        self._attr_device_info = device_info(hass, entry)
+        radius = entry.data.get(CONF_RADIUS_KM)
+        self.entity_id = f"sensor.charging_stations_cheapest_{round(radius)}km_{entry_suffix(entry)}"
+
+    def _sites(self) -> list[dict]:
+        return (self.coordinator.data or {}).get("cheapest_sites") or []
+
+    @property
+    def native_value(self):
+        sites = self._sites()
+        return sites[0]["price_kwh"] if sites else None
+
+    @property
+    def extra_state_attributes(self):
+        sites = self._sites()
+        best = sites[0] if sites else {}
+        return {
+            "station_name": best.get("name"),
+            "operator": best.get("operator"),
+            "street": best.get("street"),
+            "city": best.get("city"),
+            "price": best.get("price"),
+            "available": best.get("available"),
+            "distance_km": best.get("distance_km"),
+            "sites_with_price": (self.coordinator.data or {}).get("count_priced_available_sites", 0),
+            "cheapest": [
+                {key: site.get(key) for key in ("name", "operator", "city", "price_kwh", "price", "available", "distance_km")}
+                for site in sites
+            ],
+        }
+
+
+class EnergyPriceSensor(CoordinatorEntity, SensorEntity):
+    """The price per kWh of a favorite station or site as a number, read
+    from the published price text ("0.69 CHF/kWh + 0.25 CHF/Min (> 1h)" →
+    0.69), for graphs, comparisons and automations. The time fee and the fee
+    per session, where the text names them, are attributes. Unknown while
+    the operator publishes no price."""
+
+    _attr_has_entity_name = False
+    _attr_attribution = PRICE_ATTRIBUTION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PRICE_UNIT
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:cash"
+
+    def __init__(self, hass: HomeAssistant, coordinator, entry: ConfigEntry, entity_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_name = t("favorite_price_kwh_name", hass)
+        self._attr_unique_id = f"{entry.entry_id}_price_kwh"
+        self._attr_device_info = device_info(hass, entry)
+        self.entity_id = entity_id
+
+    def _text(self) -> str | None:
+        return (self.coordinator.data or {}).get("price")
+
+    @property
+    def native_value(self):
+        return price_parts(self._text())["per_kwh"]
+
+    @property
+    def extra_state_attributes(self):
+        parts = price_parts(self._text())
+        return {
+            "price": self._text(),
+            "per_minute": parts["per_minute"],
+            "per_minute_after_minutes": parts["per_minute_after_minutes"],
+            "per_session": parts["per_session"],
         }
 
 

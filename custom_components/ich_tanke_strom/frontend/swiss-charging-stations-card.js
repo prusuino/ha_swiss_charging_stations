@@ -876,6 +876,7 @@ const SCS_SUMMARY_SUFFIXES = new Set([
   "status",
   "site_status",
   "price",
+  "price_kwh",
   "power",
   "plug_type",
   "operator",

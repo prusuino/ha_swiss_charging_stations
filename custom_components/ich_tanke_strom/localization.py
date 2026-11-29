@@ -272,6 +272,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "Prix",
         "it": "Prezzo",
     },
+    "favorite_price_kwh_name": {
+        "de": "Preis pro kWh",
+        "en": "Price per kWh",
+        "fr": "Prix par kWh",
+        "it": "Prezzo per kWh",
+    },
+    "sensor_cheapest_name": {
+        "de": "Günstigste freie Ladestation",
+        "en": "Cheapest Available Charging Station",
+        "fr": "Borne libre la moins chère",
+        "it": "Stazione libera più economica",
+    },
     "price_unknown": {
         "de": "Keine Angabe",
         "en": "Not published",
