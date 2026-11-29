@@ -23,7 +23,9 @@ rules:
   docs-removal-instructions: done
   entity-event-setup: done
   entity-unique-id: done
-  has-entity-name: done
+  has-entity-name:
+    status: done
+    comment: Entities use has_entity_name; the name is the device name followed by the entity name. Map markers have no device and keep their own name.
   runtime-data:
     status: done
     comment: The entry's coordinator is entry.runtime_data.
@@ -41,11 +43,15 @@ rules:
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
-  parallel-updates: todo
+  parallel-updates:
+    status: done
+    comment: PARALLEL_UPDATES = 0 on all four platforms; sensors and markers only read their coordinator, number and select only store an option.
   reauthentication-flow:
     status: exempt
     comment: The open data needs no credentials.
-  test-coverage: todo
+  test-coverage:
+    status: done
+    comment: Above 95 % of statements and branches; the test workflow fails below that.
 
   # Gold
   devices: done
