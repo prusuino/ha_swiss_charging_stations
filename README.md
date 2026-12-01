@@ -6,7 +6,7 @@
 [![Validate](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/tests.yml)
 [![Home Assistant](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fprusuino%2Fha_swiss_charging_stations%2Fmain%2Fhacs.json&query=%24.homeassistant&label=Home%20Assistant&suffix=%2B&color=41BDF5)](https://www.home-assistant.io/)
-[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Silver-c0c0c0.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Gold-d4af37.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 [![Downloads](https://img.shields.io/github/downloads/prusuino/ha_swiss_charging_stations/total?label=Downloads&color=brightgreen)](https://github.com/prusuino/ha_swiss_charging_stations/releases)
 <a href="https://www.buymeacoffee.com/prusuino"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="20"></a>
 
@@ -107,8 +107,8 @@ The [dashboard strategy](#dashboard) below lays all of them out for you, without
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_status` | Sensor | Current status of connector `<n>` at the site (available / occupied / out of service). |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_power_kw` | Sensor | Charging power (kW) of connector `<n>`. |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_plug_type` | Sensor | Plug type(s) of connector `<n>`. |
-| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of connector `<n>`. |
-| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The connector's own EvseID (diagnostic). |
+| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of connector `<n>`. Disabled by default on new installations (the site's summary sensor carries the operator); enable it on the device page if you want it. |
+| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_station_id` | Sensor | The connector's own EvseID (diagnostic). Disabled by default on new installations (the summary sensor lists every EvseID in its `connectors` attribute); enable it on the device page if you want it. |
 | `sensor.charging_station_favorite_location_<name>_<id>_price` | Sensor | The site's published ad-hoc price — same behavior as the single-favorite price sensor above. |
 | `sensor.charging_station_favorite_location_<name>_<id>_price_kwh` | Sensor | The site's price per kWh as a number — same behavior as the single-favorite sensor above. |
 
@@ -313,7 +313,7 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 
 ## Quality scale
 
-The integration declares **Silver** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/): on top of the Bronze rules (a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry) the entities and map markers go unavailable and say so in the log while ich-tanke-strom.ch cannot be reached, entries unload cleanly, and a test suite covers more than 95 % of the code on every push. The tier is self-assessed, as it is for every custom integration; the per-rule status, including what is still open for Gold, is in `custom_components/ich_tanke_strom/quality_scale.yaml`.
+The integration declares **Gold** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/). Bronze: a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry. Silver on top of it: the entities and map markers go unavailable and say so in the log while ich-tanke-strom.ch cannot be reached, entries unload cleanly, every setup and Configure parameter is documented, parallel updates are declared, and the tests cover more than 95 % of the code (the test workflow fails below that). Gold on top of that: a device per entry, a diagnostics download, repair notices, a Reconfigure flow, entity names and error messages from the translation files in German, English, French and Italian, the fixed entity icons in `icons.json` (the status sensors and map markers keep the icon that follows their status), the rarely needed per-connector details disabled by default, and documentation of the data updates, use cases, examples, known limitations and troubleshooting. Open for Platinum: strict typing. The tier is self-assessed, as it is for every custom integration; the per-rule status is in `custom_components/ich_tanke_strom/quality_scale.yaml`.
 
 ## Notes
 

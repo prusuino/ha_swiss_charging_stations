@@ -8,7 +8,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_MIN_POWER_KW, CONF_RADIUS_KM, DEFAULT_MIN_POWER_KW
 from .device import device_info, entry_suffix
-from .localization import t
 
 # Setting a value only stores an option of the config entry: nothing to limit.
 PARALLEL_UPDATES = 0
@@ -29,11 +28,10 @@ class MinPowerNumber(NumberEntity):
     _attr_native_max_value = 350
     _attr_native_step = 10
     _attr_mode = NumberMode.BOX
-    _attr_icon = "mdi:ev-station"
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self._entry = entry
-        self._attr_name = t("min_power_name", hass)
+        self._attr_translation_key = "min_power"
         self._attr_unique_id = f"{entry.entry_id}_min_power_kw"
         self._attr_device_info = device_info(hass, entry)
         # The suggested entity id carries the radius and the entry suffix,

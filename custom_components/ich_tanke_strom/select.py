@@ -65,12 +65,11 @@ class _FilterSelect(CoordinatorEntity[IchTankeStromCoordinator], SelectEntity):
 class PlugTypeSelect(_FilterSelect):
     """Filter by plug type (e.g. CCS only)."""
 
-    _attr_icon = "mdi:power-plug-outline"
     _option_key = CONF_PLUG_TYPE
 
     def __init__(self, hass: HomeAssistant, coordinator: IchTankeStromCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("plug_type_name", hass)
+        self._attr_translation_key = "plug_type"
         self._attr_unique_id = f"{entry.entry_id}_plug_type"
         radius = entry.data.get(CONF_RADIUS_KM)
         self.entity_id = f"select.charging_stations_plug_type_{round(radius)}km_{entry_suffix(entry)}"
@@ -94,12 +93,11 @@ class PlugTypeSelect(_FilterSelect):
 class StatusSelect(_FilterSelect):
     """Filter by availability status."""
 
-    _attr_icon = "mdi:ev-plug-ccs2"
     _option_key = CONF_STATUS
 
     def __init__(self, hass: HomeAssistant, coordinator: IchTankeStromCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("status_name", hass)
+        self._attr_translation_key = "status"
         self._attr_unique_id = f"{entry.entry_id}_status"
         radius = entry.data.get(CONF_RADIUS_KM)
         self.entity_id = f"select.charging_stations_status_{round(radius)}km_{entry_suffix(entry)}"
@@ -135,12 +133,11 @@ class StatusSelect(_FilterSelect):
 class OperatorSelect(_FilterSelect):
     """Filter by operator."""
 
-    _attr_icon = "mdi:domain"
     _option_key = CONF_OPERATOR
 
     def __init__(self, hass: HomeAssistant, coordinator: IchTankeStromCoordinator, entry: ConfigEntry) -> None:
         super().__init__(hass, coordinator, entry)
-        self._attr_name = t("operator_name", hass)
+        self._attr_translation_key = "operator"
         self._attr_unique_id = f"{entry.entry_id}_operator"
         radius = entry.data.get(CONF_RADIUS_KM)
         self.entity_id = f"select.charging_stations_operator_{round(radius)}km_{entry_suffix(entry)}"

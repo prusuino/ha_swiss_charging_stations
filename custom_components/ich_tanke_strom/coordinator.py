@@ -584,6 +584,11 @@ def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
     return sites
 
 
+def _failed(key: str, message: str, **placeholders: str) -> UpdateFailed:
+    """A failed refresh: the plain message for the log, the key for the translated one."""
+    return UpdateFailed(message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
+
+
 class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
     """Fetches charging stations within the configured radius and applies the
     current (live-adjustable) filters from the config entry's options."""
@@ -609,7 +614,7 @@ class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
             )
         except Exception as err:
             self.issues.failure("unreachable", {"host": "ich-tanke-strom.ch"})
-            raise UpdateFailed(f"ich-tanke-strom.ch unreachable: {err}") from err
+            raise _failed("unreachable", f"ich-tanke-strom.ch unreachable: {err}", error=str(err)) from err
         self.issues.clear("unreachable")
 
         price_cache = get_price_cache(self.hass)
@@ -699,11 +704,13 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
             station = await async_fetch_station_by_id(self.hass, evse_id)
         except Exception as err:
             self.issues.failure("unreachable", {"host": "ich-tanke-strom.ch"})
-            raise UpdateFailed(f"ich-tanke-strom.ch unreachable: {err}") from err
+            raise _failed("unreachable", f"ich-tanke-strom.ch unreachable: {err}", error=str(err)) from err
         self.issues.clear("unreachable")
         if station is None:
             self.issues.raise_now("favorite_missing", {"station": evse_id})
-            raise UpdateFailed(f"Station {evse_id} no longer found in ich-tanke-strom.ch data")
+            raise _failed(
+                "favorite_missing", f"Station {evse_id} no longer found in ich-tanke-strom.ch data", station=evse_id
+            )
         self.issues.clear("favorite_missing")
         price_cache = get_price_cache(self.hass)
         await price_cache.async_ensure_fresh(self.hass)
@@ -737,11 +744,15 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
                 connectors = await async_fetch_station_location(self.hass, location_id)
         except Exception as err:
             self.issues.failure("unreachable", {"host": "ich-tanke-strom.ch"})
-            raise UpdateFailed(f"ich-tanke-strom.ch unreachable: {err}") from err
+            raise _failed("unreachable", f"ich-tanke-strom.ch unreachable: {err}", error=str(err)) from err
         self.issues.clear("unreachable")
         if not connectors:
             self.issues.raise_now("favorite_missing", {"station": location_id})
-            raise UpdateFailed(f"Location {location_id} no longer has any connectors in ich-tanke-strom.ch data")
+            raise _failed(
+                "site_missing",
+                f"Location {location_id} no longer has any connectors in ich-tanke-strom.ch data",
+                station=location_id,
+            )
         self.issues.clear("favorite_missing")
 
         price_cache = get_price_cache(self.hass)

@@ -78,6 +78,82 @@
       "no_options": "Only radius entries have options. Favorites are configured when they are added."
     }
   },
+  "entity": {
+    "geo_location": {
+      "site": {
+        "name": "Charging Station {site}"
+      }
+    },
+    "number": {
+      "min_power": {
+        "name": "Charging Stations Minimum Power"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "name": "Charging Stations Plug Type"
+      },
+      "status": {
+        "name": "Charging Stations Status"
+      },
+      "operator": {
+        "name": "Charging Stations Operator"
+      }
+    },
+    "sensor": {
+      "free": {
+        "name": "Charging Stations Free"
+      },
+      "free_plug": {
+        "name": "Charging Stations Free {plug}"
+      },
+      "cheapest": {
+        "name": "Cheapest Available Charging Station"
+      },
+      "status": {
+        "name": "Status"
+      },
+      "power": {
+        "name": "Charging Power"
+      },
+      "plug_type": {
+        "name": "Plug Type"
+      },
+      "operator": {
+        "name": "Operator"
+      },
+      "station_id": {
+        "name": "Station ID"
+      },
+      "price": {
+        "name": "Price"
+      },
+      "price_kwh": {
+        "name": "Price per kWh"
+      },
+      "available": {
+        "name": "Available Charge Points"
+      },
+      "available_plug": {
+        "name": "Available Charge Points {plug}"
+      },
+      "connector_status": {
+        "name": "Charge Point {n} Status"
+      },
+      "connector_power": {
+        "name": "Charge Point {n} Charging Power"
+      },
+      "connector_plug_type": {
+        "name": "Charge Point {n} Plug Type"
+      },
+      "connector_operator": {
+        "name": "Charge Point {n} Operator"
+      },
+      "connector_station_id": {
+        "name": "Charge Point {n} Station ID"
+      }
+    }
+  },
   "triggers": {
     "favorite_became_available": {
       "name": "Favorite station became available",
@@ -153,6 +229,17 @@
     "favorite_missing": {
       "title": "Swiss Charging Stations: favorite no longer listed",
       "description": "The favorite {station} is no longer in the data of the charging-station registry. The charge point or site may have been removed or renumbered. Its entities stay unavailable. Pick another one with Reconfigure in the entry's menu, or remove the entry; this notice disappears when the favorite is listed again."
+    }
+  },
+  "exceptions": {
+    "unreachable": {
+      "message": "ich-tanke-strom.ch could not be reached: {error}"
+    },
+    "favorite_missing": {
+      "message": "The charge point {station} is no longer listed in the data of ich-tanke-strom.ch."
+    },
+    "site_missing": {
+      "message": "The site {station} no longer has any charge points in the data of ich-tanke-strom.ch."
     }
   }
 }
