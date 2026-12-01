@@ -177,8 +177,10 @@ class ChargingSiteEvent(GeolocationEvent):
         name = location.get("station_name") or location.get("city") or t("station_fallback_name", hass)
         max_power = self._max_power_kw(location)
         power_text = f"{max_power:g}kW " if max_power else ""
-        prefix = t("station_entity_prefix", hass)
-        self._attr_name = f"{prefix} {power_text}– {name}"
+        # "Charging Station 150kW – <site>": the wording is in the translation
+        # files (entity.geo_location.site), power and site name are filled in.
+        self._attr_translation_key = "site"
+        self._attr_translation_placeholders = {"site": f"{power_text}– {name}"}
         self._attr_latitude = location.get("latitude")
         self._attr_longitude = location.get("longitude")
         self._attr_distance = location.get("distance_km")

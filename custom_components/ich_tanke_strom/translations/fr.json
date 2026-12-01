@@ -78,6 +78,82 @@
       "no_options": "Seules les entrées par rayon ont des options. Les favoris sont configurés lors de leur ajout."
     }
   },
+  "entity": {
+    "geo_location": {
+      "site": {
+        "name": "Borne de recharge {site}"
+      }
+    },
+    "number": {
+      "min_power": {
+        "name": "Bornes de recharge puissance minimale"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "name": "Bornes de recharge type de connecteur"
+      },
+      "status": {
+        "name": "Bornes de recharge statut"
+      },
+      "operator": {
+        "name": "Bornes de recharge exploitant"
+      }
+    },
+    "sensor": {
+      "free": {
+        "name": "Bornes de recharge libres"
+      },
+      "free_plug": {
+        "name": "Bornes de recharge libres {plug}"
+      },
+      "cheapest": {
+        "name": "Borne libre la moins chère"
+      },
+      "status": {
+        "name": "Statut"
+      },
+      "power": {
+        "name": "Puissance de charge"
+      },
+      "plug_type": {
+        "name": "Type de connecteur"
+      },
+      "operator": {
+        "name": "Exploitant"
+      },
+      "station_id": {
+        "name": "ID de la borne"
+      },
+      "price": {
+        "name": "Prix"
+      },
+      "price_kwh": {
+        "name": "Prix par kWh"
+      },
+      "available": {
+        "name": "Points de charge disponibles"
+      },
+      "available_plug": {
+        "name": "Points de charge disponibles {plug}"
+      },
+      "connector_status": {
+        "name": "Point de charge {n} Statut"
+      },
+      "connector_power": {
+        "name": "Point de charge {n} Puissance de charge"
+      },
+      "connector_plug_type": {
+        "name": "Point de charge {n} Type de connecteur"
+      },
+      "connector_operator": {
+        "name": "Point de charge {n} Exploitant"
+      },
+      "connector_station_id": {
+        "name": "Point de charge {n} ID de la borne"
+      }
+    }
+  },
   "triggers": {
     "favorite_became_available": {
       "name": "Station favorite devenue disponible",
@@ -153,6 +229,17 @@
     "favorite_missing": {
       "title": "Swiss Charging Stations : favori plus répertorié",
       "description": "Le favori {station} ne figure plus dans les données du registre des stations de recharge. Le point de charge ou le site a peut-être été retiré ou renuméroté. Ses entités restent indisponibles. Choisis-en un autre via « Reconfigurer » dans le menu de l'entrée, ou supprime l'entrée ; cet avis disparaît dès que le favori est de nouveau répertorié."
+    }
+  },
+  "exceptions": {
+    "unreachable": {
+      "message": "ich-tanke-strom.ch n'a pas pu être joint : {error}"
+    },
+    "favorite_missing": {
+      "message": "Le point de charge {station} ne figure plus dans les données de ich-tanke-strom.ch."
+    },
+    "site_missing": {
+      "message": "Le site {station} n'a plus aucun point de charge dans les données de ich-tanke-strom.ch."
     }
   }
 }

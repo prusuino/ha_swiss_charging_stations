@@ -78,6 +78,82 @@
       "no_options": "Nur Umkreis-Einträge haben Optionen. Favoriten werden beim Hinzufügen konfiguriert."
     }
   },
+  "entity": {
+    "geo_location": {
+      "site": {
+        "name": "Ladestation {site}"
+      }
+    },
+    "number": {
+      "min_power": {
+        "name": "Ladestationen Mindestleistung"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "name": "Ladestationen Steckertyp"
+      },
+      "status": {
+        "name": "Ladestationen Status"
+      },
+      "operator": {
+        "name": "Ladestationen Betreiber"
+      }
+    },
+    "sensor": {
+      "free": {
+        "name": "Ladestationen frei"
+      },
+      "free_plug": {
+        "name": "Ladestationen frei {plug}"
+      },
+      "cheapest": {
+        "name": "Günstigste freie Ladestation"
+      },
+      "status": {
+        "name": "Status"
+      },
+      "power": {
+        "name": "Ladeleistung"
+      },
+      "plug_type": {
+        "name": "Steckertyp"
+      },
+      "operator": {
+        "name": "Betreiber"
+      },
+      "station_id": {
+        "name": "Station-ID"
+      },
+      "price": {
+        "name": "Preis"
+      },
+      "price_kwh": {
+        "name": "Preis pro kWh"
+      },
+      "available": {
+        "name": "Freie Ladepunkte"
+      },
+      "available_plug": {
+        "name": "Freie Ladepunkte {plug}"
+      },
+      "connector_status": {
+        "name": "Ladepunkt {n} Status"
+      },
+      "connector_power": {
+        "name": "Ladepunkt {n} Ladeleistung"
+      },
+      "connector_plug_type": {
+        "name": "Ladepunkt {n} Steckertyp"
+      },
+      "connector_operator": {
+        "name": "Ladepunkt {n} Betreiber"
+      },
+      "connector_station_id": {
+        "name": "Ladepunkt {n} Station-ID"
+      }
+    }
+  },
   "triggers": {
     "favorite_became_available": {
       "name": "Favorit ist frei geworden",
@@ -153,6 +229,17 @@
     "favorite_missing": {
       "title": "Swiss Charging Stations: Favorit nicht mehr gelistet",
       "description": "Der Favorit {station} ist nicht mehr in den Daten des Ladestationen-Verzeichnisses. Der Ladepunkt oder Standort wurde möglicherweise entfernt oder umnummeriert. Seine Entitäten bleiben nicht verfügbar. Wähle über „Neu konfigurieren“ im Menü des Eintrags einen anderen oder entferne den Eintrag; dieser Hinweis verschwindet, sobald der Favorit wieder gelistet ist."
+    }
+  },
+  "exceptions": {
+    "unreachable": {
+      "message": "ich-tanke-strom.ch konnte nicht erreicht werden: {error}"
+    },
+    "favorite_missing": {
+      "message": "Der Ladepunkt {station} ist in den Daten von ich-tanke-strom.ch nicht mehr aufgeführt."
+    },
+    "site_missing": {
+      "message": "Der Standort {station} hat in den Daten von ich-tanke-strom.ch keine Ladepunkte mehr."
     }
   }
 }

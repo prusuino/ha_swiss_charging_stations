@@ -78,6 +78,82 @@
       "no_options": "Solo le voci per raggio hanno opzioni. I preferiti vengono configurati al momento dell'aggiunta."
     }
   },
+  "entity": {
+    "geo_location": {
+      "site": {
+        "name": "Stazione di ricarica {site}"
+      }
+    },
+    "number": {
+      "min_power": {
+        "name": "Stazioni di ricarica potenza minima"
+      }
+    },
+    "select": {
+      "plug_type": {
+        "name": "Stazioni di ricarica tipo di connettore"
+      },
+      "status": {
+        "name": "Stazioni di ricarica stato"
+      },
+      "operator": {
+        "name": "Stazioni di ricarica gestore"
+      }
+    },
+    "sensor": {
+      "free": {
+        "name": "Stazioni di ricarica libere"
+      },
+      "free_plug": {
+        "name": "Stazioni di ricarica libere {plug}"
+      },
+      "cheapest": {
+        "name": "Stazione libera più economica"
+      },
+      "status": {
+        "name": "Stato"
+      },
+      "power": {
+        "name": "Potenza di ricarica"
+      },
+      "plug_type": {
+        "name": "Tipo di connettore"
+      },
+      "operator": {
+        "name": "Gestore"
+      },
+      "station_id": {
+        "name": "ID stazione"
+      },
+      "price": {
+        "name": "Prezzo"
+      },
+      "price_kwh": {
+        "name": "Prezzo per kWh"
+      },
+      "available": {
+        "name": "Punti di ricarica disponibili"
+      },
+      "available_plug": {
+        "name": "Punti di ricarica disponibili {plug}"
+      },
+      "connector_status": {
+        "name": "Punto di ricarica {n} Stato"
+      },
+      "connector_power": {
+        "name": "Punto di ricarica {n} Potenza di ricarica"
+      },
+      "connector_plug_type": {
+        "name": "Punto di ricarica {n} Tipo di connettore"
+      },
+      "connector_operator": {
+        "name": "Punto di ricarica {n} Gestore"
+      },
+      "connector_station_id": {
+        "name": "Punto di ricarica {n} ID stazione"
+      }
+    }
+  },
   "triggers": {
     "favorite_became_available": {
       "name": "Stazione preferita diventata disponibile",
@@ -153,6 +229,17 @@
     "favorite_missing": {
       "title": "Swiss Charging Stations: preferito non più elencato",
       "description": "Il preferito {station} non è più nei dati del registro delle stazioni di ricarica. Il punto di ricarica o il sito potrebbe essere stato rimosso o rinumerato. Le sue entità restano non disponibili. Scegline un altro con «Riconfigura» nel menu della voce, oppure rimuovi la voce; questo avviso scompare appena il preferito è di nuovo elencato."
+    }
+  },
+  "exceptions": {
+    "unreachable": {
+      "message": "Impossibile raggiungere ich-tanke-strom.ch: {error}"
+    },
+    "favorite_missing": {
+      "message": "Il punto di ricarica {station} non è più elencato nei dati di ich-tanke-strom.ch."
+    },
+    "site_missing": {
+      "message": "Il sito {station} non ha più punti di ricarica nei dati di ich-tanke-strom.ch."
     }
   }
 }
