@@ -1,7 +1,7 @@
 # Swiss Charging Stations (ich-tanke-strom.ch)
 
 [![marketplace_badge](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://hacs.xyz/docs/marketplace/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/prusuino/ha_swiss_charging_stations/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/prusuino/ha_swiss_charging_stations)](https://github.com/prusuino/ha_swiss_charging_stations/releases)
 [![Validate](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_swiss_charging_stations/actions/workflows/tests.yml)
@@ -39,7 +39,7 @@ ich-tanke-strom.ch operates a public WFS/GeoServer API covering roughly **19,000
 
 | Entity | Type | Description |
 |---|---|---|
-| `geo_location.charging_station_...` (English) / `geo_location.ladestation_...` (German) — see [Addressing the map markers](#addressing-the-map-markers) | Geo-location | One per matching charging **site** (connectors at the same location are grouped, so multi-charger sites don't stack indistinguishable markers). State = distance from your configured location (km). The map label shows availability — "6/7 available" for multi-connector sites, the plain status for single chargers — refreshed live on every update; the marker goes unavailable while the data source is unreachable. Attributes: available/total count, max power (kW), plug types, operator, address, opening hours. |
+| `geo_location.charging_station_...` (English) / `geo_location.ladestation_...` (German) — see [Addressing the map markers](https://github.com/prusuino/ha_swiss_charging_stations#addressing-the-map-markers) | Geo-location | One per matching charging **site** (connectors at the same location are grouped, so multi-charger sites don't stack indistinguishable markers). State = distance from your configured location (km). The map label shows availability — "6/7 available" for multi-connector sites, the plain status for single chargers — refreshed live on every update; the marker goes unavailable while the data source is unreachable. Attributes: available/total count, max power (kW), plug types, operator, address, opening hours. |
 | `sensor.charging_stations_available_<radius>km_<id>` | Sensor | Count of currently available stations matching the active filters within the radius. Attributes include totals, active filter values, the plug types/operators found in range, and `available_by_plug_type` — the available count per plug type as a dictionary. |
 | `sensor.charging_stations_available_<radius>km_<id>_<plug>` | Sensor | Optional, one per plug type selected in the integration's **Configure** dialog (e.g. `..._ccs2`, `..._type2_cable`): count of available charge points offering that plug type. Respects the minimum-power and operator filters but ignores the live plug-type/status filters — filtering the map to Type 2 doesn't zero your "free CCS" count. |
 | `sensor.charging_stations_cheapest_<radius>km_<id>` | Sensor | The lowest published price per kWh (CHF/kWh) among the sites within the radius that have a free charge point right now and pass the minimum-power, plug-type and operator filters. Attributes: `station_name`, `operator`, `street`, `city`, `price` (the full price text), `available`, `distance_km`, `sites_with_price` and `cheapest`, the five cheapest sites as a list. Unknown while no such site publishes a price. Only the energy price is compared: a time fee or a fee per session shows in the price text. |
@@ -90,12 +90,12 @@ The map markers are the one kind of entity without a fixed entity id: Home Assis
 | `sensor.charging_station_favorite_<name>_<id>_plug_type` | Sensor | Plug type(s) available at the station. |
 | `sensor.charging_station_favorite_<name>_<id>_operator` | Sensor | The station's operator. |
 | `sensor.charging_station_favorite_<name>_<id>_station_id` | Sensor | The station's EvseID (diagnostic). |
-| `sensor.charging_station_favorite_<name>_<id>_price` | Sensor | The published ad-hoc (direct payment) price, e.g. "0.57 CHF/kWh" — kept as the source's free-text since some operators add time components ("+ 0.25 CHF/Min (> 1h)"). Only about a quarter of Swiss sites publish a price; the rest show a localized "Not published". Raw value (or none) as a `price` attribute. See [Data source & license](#data-source--license). |
+| `sensor.charging_station_favorite_<name>_<id>_price` | Sensor | The published ad-hoc (direct payment) price, e.g. "0.57 CHF/kWh" — kept as the source's free-text since some operators add time components ("+ 0.25 CHF/Min (> 1h)"). Only about a quarter of Swiss sites publish a price; the rest show a localized "Not published". Raw value (or none) as a `price` attribute. See [Data source & license](https://github.com/prusuino/ha_swiss_charging_stations#data-source--license). |
 | `sensor.charging_station_favorite_<name>_<id>_price_kwh` | Sensor | The price per kWh as a number (CHF/kWh), read from the price text, for graphs, comparisons and automations. Attributes: `price` (the full text), `per_minute` and `per_minute_after_minutes` (the time fee and from when it applies), `per_session`. Unknown while the operator publishes no price. |
 
 `<name>` is the favorite's name as a slug (`migros_aarau`) and `<id>` the entry's four-character tag, as for the radius entities above — two favorites can share a name, the tag keeps their entities apart: `sensor.charging_station_favorite_migros_aarau_7f3a_power_kw`. Suggested on first creation only; favorites set up with version 1.10 or earlier keep their ids.
 
-The [dashboard strategy](#dashboard) below lays all of them out for you, without you building a card by hand.
+The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#dashboard) below lays all of them out for you, without you building a card by hand.
 
 ### Favorite site
 
@@ -112,7 +112,7 @@ The [dashboard strategy](#dashboard) below lays all of them out for you, without
 | `sensor.charging_station_favorite_location_<name>_<id>_price` | Sensor | The site's published ad-hoc price — same behavior as the single-favorite price sensor above. |
 | `sensor.charging_station_favorite_location_<name>_<id>_price_kwh` | Sensor | The site's price per kWh as a number — same behavior as the single-favorite sensor above. |
 
-`<name>` and `<id>` as for a favorite station: the site's name as a slug plus the entry's four-character tag, e.g. `sensor.charging_station_favorite_location_migros_aarau_7f3a_connector_1_status`. One set of these five per connector is created automatically (e.g. a site with 6 connectors gets 6×5 = 30 connector sensors, plus the summary sensor above). The [dashboard strategy](#dashboard) below renders the site's summary and per-connector state without you building a card by hand.
+`<name>` and `<id>` as for a favorite station: the site's name as a slug plus the entry's four-character tag, e.g. `sensor.charging_station_favorite_location_migros_aarau_7f3a_connector_1_status`. One set of these five per connector is created automatically (e.g. a site with 6 connectors gets 6×5 = 30 connector sensors, plus the summary sensor above). The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#dashboard) below renders the site's summary and per-connector state without you building a card by hand.
 
 Favorites (station or site) intentionally have no `geo_location` map marker — the radius overview already covers map display, so a favorite is tracked purely via its sensors, keeping the map free of clutter.
 
@@ -145,7 +145,7 @@ The integration serves the card file, but registering it as a Lovelace resource 
 | URL | `/ich_tanke_strom_files/swiss-charging-stations-card.js` |
 | Resource type | JavaScript module |
 
-Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](#dashboard), so this one resource covers both.
+Then reload the page (Ctrl/Cmd+Shift+R). The same file also contains the [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#dashboard), so this one resource covers both.
 
 Afterwards the card appears in the card picker as **Swiss Charging Stations Card**, with a visual editor for all options:
 
@@ -215,7 +215,7 @@ Entity names, the device name, and the dropdown filter values adapt automaticall
 
 The integration ships a **dashboard strategy**: a recipe Home Assistant renders in the browser, rather than a dashboard written into your configuration. Nothing is stored, nothing is overwritten, and the result follows your setup — add a favorite and it appears on the next page load; delete one and it is gone, with no leftover card.
 
-Requires the card [registered as a resource](#adding-the-card-as-a-resource) (the strategy ships in the same file). Then:
+Requires the card [registered as a resource](https://github.com/prusuino/ha_swiss_charging_stations#adding-the-card-as-a-resource) (the strategy ships in the same file). Then:
 
 1. **Settings → Dashboards → + Add dashboard → New dashboard from scratch**, give it a name.
 2. Open it, then **✏️ (edit) → ⋮ → Raw configuration editor**.
@@ -301,7 +301,7 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
    - **Radius overview**: latitude/longitude default to your Home Assistant home location, set the radius (km). Done — add the integration again for a different location or radius. Adjust the filters afterwards via the `number`/`select` entities.
    - **Favorite station**: enter the station's EvseID directly (e.g. from a QR code on the charger, or looked up on ich-tanke-strom.ch) — the same field also accepts a whole-site ChargingStationId, creating a favorite site directly — or leave it empty and search near a location instead — optionally narrowed by minimum power and plug type — then pick one from the resulting list. The list also includes whole sites (marked with 📍 and their charge point count) alongside individual connectors — pick one of those instead to favorite the entire site. Add the integration again for another favorite.
 
-4. Optional: register the [bundled card](#adding-the-card-as-a-resource) as a resource and set up the [dashboard](#dashboard). The integration works fully without it — this only saves you building the cards yourself.
+4. Optional: register the [bundled card](https://github.com/prusuino/ha_swiss_charging_stations#adding-the-card-as-a-resource) as a resource and set up the [dashboard](https://github.com/prusuino/ha_swiss_charging_stations#dashboard). The integration works fully without it — this only saves you building the cards yourself.
 
 **Changing an entry later.** Open the entry's menu (⋮) under **Settings → Devices & Services** and choose **Reconfigure**: a radius overview takes a new location or radius, a favorite runs the station search again so you can pick another charge point or site. The entry keeps its id and your options; entities are kept where the selection stays and recreated where it changes.
 
@@ -326,7 +326,7 @@ The integration declares **Gold** on the [Home Assistant integration quality sca
 
 ## Data source & license
 
-This integration reads live data from the official ich-tanke-strom.ch WFS API. Should that server fail, it reads the same data from the two OICP files the Swiss Federal Office of Energy publishes on data.geo.admin.ch (`…/data/oicp/…` for the charge points, `…/status/oicp/…` for their status, regenerated about every minute) and tries the server again every 30 minutes; the log says when this happens, and the diagnostics show the source in use. Only the payment options are missing in the files. For the charge points the office's new API (OCPI 2.3) already knows — operators are being connected one by one — the live status is taken from that API, and charge points only it lists are added; the rest keeps coming from the sources above. Citing the source is required whenever this data is displayed — see [NOTICE.md](NOTICE.md) for details. Every entity sets Home Assistant's `attribution` attribute accordingly.
+This integration reads live data from the official ich-tanke-strom.ch WFS API. Should that server fail, it reads the same data from the two OICP files the Swiss Federal Office of Energy publishes on data.geo.admin.ch (`…/data/oicp/…` for the charge points, `…/status/oicp/…` for their status, regenerated about every minute) and tries the server again every 30 minutes; the log says when this happens, and the diagnostics show the source in use. Only the payment options are missing in the files. For the charge points the office's new API (OCPI 2.3) already knows — operators are being connected one by one — the live status is taken from that API, and charge points only it lists are added; the rest keeps coming from the sources above. Citing the source is required whenever this data is displayed — see [NOTICE.md](https://github.com/prusuino/ha_swiss_charging_stations/blob/main/NOTICE.md) for details. Every entity sets Home Assistant's `attribution` attribute accordingly.
 
 Charging prices come from a second source: the ["Ladepreiskarte Swiss eMobility"](https://opendata.swiss/de/dataset/ladepreiskarte-swiss-emobility) open dataset (price atlas by Swiss eMobility / chargeprice.app), as republished by the SFOE in the charging-station layer on data.geo.admin.ch — the same values ich-tanke-strom.ch and map.geo.admin.ch display. Prices are the operators' published ad-hoc (direct payment) rates, not contract or roaming tariffs, and only exist for operators that report them (roughly a quarter of all Swiss sites). They are fetched at most every 6 hours; a price fetch failure never affects the availability data.
 
@@ -336,7 +336,7 @@ This integration is provided **as-is, without any warranty**. Data is retrieved 
 
 ## License
 
-Source code: MIT — see [LICENSE](LICENSE). Charging station data: see [NOTICE.md](NOTICE.md) for the required attribution.
+Source code: MIT — see [LICENSE](https://github.com/prusuino/ha_swiss_charging_stations/blob/main/LICENSE). Charging station data: see [NOTICE.md](https://github.com/prusuino/ha_swiss_charging_stations/blob/main/NOTICE.md) for the required attribution.
 
 ## Related integrations
 
