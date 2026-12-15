@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.1 — 2026-12-15
+
+- **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.
+- New screenshots.
+- Nothing changes in how the integration works.
+
 ## 1.18.0 — 2026-12-01
 
 - **Quality scale: Gold.** The integration now meets the Gold rules of the Home Assistant integration quality scale (before: Silver). The names of all sensors, the number, the selects and the map markers moved from the integration's own code to Home Assistant's translation files, the icons that never change moved to `icons.json`, the messages of a failed update (ich-tanke-strom.ch unreachable, a favorite charge point or site no longer listed) are translated into German, English, French and Italian, and the tests check that every entity kept its entity id, unique id and name in all four languages.
