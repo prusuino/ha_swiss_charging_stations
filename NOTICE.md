@@ -10,16 +10,12 @@ This integration fulfills that requirement by setting the `attribution` attribut
 
 ## Charging price data
 
-Since v1.8.0 the integration additionally reads the published ad-hoc charging prices embedded in the official charging-station GeoJSON on **data.geo.admin.ch** (the file behind the map.geo.admin.ch charging-station layer, published by the BFE / SFOE). The prices in that file originate from the **"Ladepreiskarte Swiss eMobility"** dataset — the charging price atlas operated by Swiss eMobility together with chargeprice.app.
+Since v1.19.0 the charging prices come from the same source as the charge points: the ad-hoc tariffs the operators deliver to the charging-station registry ich-tanke-strom.ch of the Swiss Federal Office of Energy, read from its public API. The terms and the attribution above apply to them as well. (Versions 1.8.0 to 1.18.x read the prices of the "Ladepreiskarte Swiss eMobility" dataset from a file on data.geo.admin.ch; that file no longer carries them.)
 
-That dataset is likewise published as Open Data on [opendata.swiss](https://opendata.swiss/en/dataset/ladepreiskarte-swiss-emobility) under the same **"Open use. Must provide the source. Commercial use requires permission of the data owner"** terms (`terms_by_ask`): free use with attribution; commercial use requires the data owner's (Swiss eMobility) permission.
-
-**Required attribution:** *Ladepreisatlas Swiss eMobility (chargeprice.app)*
-
-This integration fulfills that requirement by setting the `attribution` attribute (`"Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"`) on every price sensor it creates. The integration does **not** access chargeprice's key-protected API — it only reads the openly republished federal GeoJSON.
+The integration sets the `attribution` attribute (`"Prices: ad-hoc tariffs of the operators via ich-tanke-strom.ch (Swiss Federal Office of Energy)"`) on every price sensor it creates.
 
 ## Scope
 
-This integration is unofficial and not affiliated with, endorsed by, or supported by the BFE, EnergieSchweiz, swisstopo, ich-tanke-strom.ch, Swiss eMobility, or chargeprice.app. It only reads their published Open Data via the public WFS/GeoServer API and the public GeoJSON on data.geo.admin.ch.
+This integration is unofficial and not affiliated with, endorsed by, or supported by the BFE, EnergieSchweiz, swisstopo, or ich-tanke-strom.ch. It only reads their published Open Data.
 
 Official documentation: https://github.com/SFOE/ichtankestrom_Documentation

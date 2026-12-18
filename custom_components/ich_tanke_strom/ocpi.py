@@ -17,9 +17,8 @@ change to the integration.
 Not taken from the API:
 - the status inside the location objects: it is a snapshot from when the
   location was last delivered (older than a week for most), not the live one;
-- the tariffs: they are net of VAT, mostly carry no tariff type, and for
-  charge points with a published ad-hoc price they often show another amount.
-  Prices keep coming from the price atlas (prices.py).
+- tariffs without the type AD_HOC_PAYMENT: they are contract prices of the
+  operator. The ad-hoc tariffs are read in prices.py.
 
 Everything here is best effort: a failure never breaks a refresh, the
 charge points then simply keep the status of the previous source.
@@ -187,6 +186,19 @@ def station_from_ocpi(location: dict, evse: dict, status: str | None, last_updat
     }
 
 
+async def async_read_page(hass: HomeAssistant, url: str) -> tuple[Any, str | None]:
+    """One page of a list of the API: (records, url of the next page or None)."""
+    session = async_get_clientsession(hass)
+    async with session.get(url, headers={"Accept": "application/json"}, timeout=FETCH_TIMEOUT_SECONDS) as resp:
+        resp.raise_for_status()
+        body = await resp.json(content_type=None)
+        link = resp.headers.get("Link") or ""
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise ValueError("unexpected answer of the OCPI API")
+    next_url = link.split(";")[0].strip("<> ") if 'rel="next"' in link else None
+    return body["data"], next_url
+
+
 class OcpiCache:
     """Locations and live status of the new API, shared by every config entry."""
 
@@ -219,15 +231,7 @@ class OcpiCache:
 
     # -- reading -------------------------------------------------------------
     async def _get(self, hass: HomeAssistant, url: str) -> tuple[Any, str | None]:
-        session = async_get_clientsession(hass)
-        async with session.get(url, headers={"Accept": "application/json"}, timeout=FETCH_TIMEOUT_SECONDS) as resp:
-            resp.raise_for_status()
-            body = await resp.json(content_type=None)
-            link = resp.headers.get("Link") or ""
-        if not isinstance(body, dict) or not isinstance(body.get("data"), list):
-            raise ValueError("unexpected answer of the OCPI API")
-        next_url = link.split(";")[0].strip("<> ") if 'rel="next"' in link else None
-        return body["data"], next_url
+        return await async_read_page(hass, url)
 
     async def _load_locations(self, hass: HomeAssistant) -> None:
         evses: dict[tuple, tuple[dict, dict]] = {}
@@ -323,6 +327,23 @@ class OcpiCache:
         """Live status of a charge point the API knows, else None."""
         key = self._by_evse_id.get(normalize_evse_id(evse_id))
         return self._status.get(key) if key is not None else None
+
+    def tariff_keys(self, evse_id: str | None) -> list[tuple]:
+        """(country code, party id, tariff id) of every tariff the connectors
+        of this charge point name, in the order delivered."""
+        key = self._by_evse_id.get(normalize_evse_id(evse_id))
+        if key is None:
+            return []
+        location, evse = self._evses[key]
+        keys: list[tuple] = []
+        for connector in evse.get("connectors") or []:
+            if not isinstance(connector, dict):
+                continue
+            for tariff_id in connector.get("tariff_ids") or []:
+                tariff = (location.get("country_code"), location.get("party_id"), tariff_id)
+                if tariff not in keys:
+                    keys.append(tariff)
+        return keys
 
     def knows(self, evse_id: str | None) -> bool:
         return normalize_evse_id(evse_id) in self._by_evse_id

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.0 — 2026-12-18
+
+- **Prices are back.** With the platform switch of ich-tanke-strom.ch the price file the integration read lost its prices, so every price sensor and the cheapest-station sensor had no value. The prices now come from the ad-hoc tariffs the operators deliver to the registry's new API. Only tariffs marked as ad-hoc (direct payment) are taken, the ones ich-tanke-strom.ch itself shows; about a fifth of the charge points have one.
+- **Prices as a driver pays them.** The tariffs are billing data: amounts delivered net are shown including VAT, a time fee priced per hour is shown per minute with the time from which it is charged ("0.69 CHF/kWh + 0.50 CHF/Min (> 1h)"), and of a tariff that changes over the day the price valid right now is shown. Parking fees for a car that is no longer charging are not part of the price.
+- Prices belong to charge points and can differ within a site (AC and DC): a site shows the lowest price per kWh among its charge points.
+- The `attribution` of the price sensors names the new source; the diagnostics show how many ad-hoc tariffs were read (`price_tariffs`).
+- The known limitation of 1.18.2 is resolved with this.
+
 ## 1.18.2 — 2026-12-18
 
 On 18 December 2026 the previous platform behind ich-tanke-strom.ch stopped delivering: the GeoServer's name no longer resolves, and the two OICP files on data.geo.admin.ch are published without a single charge point. Only the new API of the Swiss Federal Office of Energy is left, which lists about 10,000 of the former 19,000 charge points so far. This release makes the integration run on that API alone ([#2](https://github.com/prusuino/ha_swiss_charging_stations/issues/2)).
@@ -10,7 +18,7 @@ On 18 December 2026 the previous platform behind ich-tanke-strom.ch stopped deli
 - An OICP file without charge points counts as not read, the files are then left alone for 30 minutes like the GeoServer, and a status that could not be renewed for 15 minutes is no longer shown. Should the previous sources return, they are used again without a restart.
 - Names and addresses from the new API are shown without the tabs and trailing blanks some operators deliver.
 - README: the number of charge points, the troubleshooting chapter and the notes follow the new platform.
-- **Known limitation: prices.** The price file on data.geo.admin.ch changed its format with the switch, so price sensors and the cheapest-station sensor currently have no value. This needs a release of its own.
+- **Known limitation: prices.** The price file on data.geo.admin.ch changed its format with the switch, so price sensors and the cheapest-station sensor have no value in this version (resolved in 1.19.0).
 
 ## 1.18.1 — 2026-12-15
 

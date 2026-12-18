@@ -35,9 +35,24 @@ from custom_components.ich_tanke_strom.diagnostics import (
     _coordinator_info,
     async_get_config_entry_diagnostics,
 )
-from custom_components.ich_tanke_strom.prices import PRICE_DATA_URL, get_price_cache
+from custom_components.ich_tanke_strom.prices import (
+    TARIFFS_URL,
+    annotate_prices,
+    get_price_cache,
+    price_parts,
+    tariff_text,
+)
 
-from .test_ocpi import BERN, mock_sources, wfs_feature
+from .test_ocpi import (
+    BERN,
+    LOCATIONS_URL,
+    STATUS_URL,
+    evse,
+    location,
+    mock_sources,
+    ocpi_answer,
+    wfs_feature,
+)
 from .test_prices import COORD, PRICES, RADIUS, _Prices, _stations
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -126,35 +141,140 @@ def test_icon_per_status() -> None:
 
 # ----- price cache ---------------------------------------------------------------
 
-ROW = '<tr><td><a href="https://ladepreiskarte.ch/?stationids={ids}" target="_blank">Preis</a></td><td> {price} </td></tr>'
-NO_IDS = '<tr><td><a href="https://ladepreiskarte.ch/" target="_blank">Preis</a></td><td>0.61 CHF/kWh</td></tr>'
+def tariff(tariff_id: str, elements: list[dict], kind: str | None = "AD_HOC_PAYMENT", **extra) -> dict:
+    out = {"country_code": "CH", "party_id": "AAA", "id": tariff_id, "currency": "CHF", "elements": elements,
+           "tax_included": "NO", **extra}
+    if kind:
+        out["type"] = kind
+    return out
 
 
-async def test_price_cache_is_read_once_and_shared(hass: HomeAssistant, aioclient_mock) -> None:
-    aioclient_mock.get(PRICE_DATA_URL, json={"features": [
-        {"id": "S1", "properties": {"description": ROW.format(ids="CH*A*E1,,CH*A*E2", price="0.55 CHF/kWh")}},
-        {"properties": {"description": ROW.format(ids="CH*B*E9", price="0.49 CHF/kWh")}},  # no site id
-        {"id": "S3", "properties": {"description": NO_IDS}},  # no charge point ids
-    ]})
+def element(restrictions: dict | None = None, **prices) -> dict:
+    """element(ENERGY=0.444033, TIME=27.75) with the Swiss rate on every component."""
+    out = {"price_components": [{"type": kind, "price": price, "step_size": 1, "vat": 8.1} for kind, price in prices.items()]}
+    if restrictions:
+        out["restrictions"] = restrictions
+    return out
+
+
+NOON = datetime(2026, 12, 18, 12, 0, tzinfo=ZoneInfo("Europe/Zurich"))  # a Friday
+
+
+def test_a_net_tariff_is_shown_as_a_driver_pays_it() -> None:
+    assert tariff_text(tariff("T", [element(ENERGY=0.444033)]), NOON) == "0.48 CHF/kWh"
+    # The time fee is priced per hour; here it starts after the first hour.
+    after_an_hour = tariff("T", [element(ENERGY=0.6383), element({"min_duration": 3600}, TIME=27.75208)])
+    text = tariff_text(after_an_hour, NOON)
+    assert text == "0.69 CHF/kWh + 0.50 CHF/Min (> 1h)"
+    assert price_parts(text) == {"per_kwh": 0.69, "per_minute": 0.5, "per_minute_after_minutes": 60, "per_session": None}
+    # A free first period, then the fee; and a fee per session.
+    free_first = tariff("T", [element({"max_duration": 2700}, TIME=0), element(TIME=5.55042, ENERGY=0.4625, FLAT=0.925069)])
+    assert tariff_text(free_first, NOON) == "0.50 CHF/kWh + 0.10 CHF/Min (> 45 min) + 1 CHF/charge"
+    # Parking fees are not part of the price text.
+    assert tariff_text(tariff("T", [element(ENERGY=0.555042, PARKING_TIME=11.1)]), NOON) == "0.60 CHF/kWh"
+
+
+def test_how_operators_declare_vat() -> None:
+    no_rate = {"price_components": [{"type": "ENERGY", "price": 0.4643, "step_size": 1}]}
+    with_rate = {"price_components": [{"type": "ENERGY", "price": 0.6383, "step_size": 1, "vat": 8.1}]}
+    assert tariff_text(tariff("T", [no_rate]), NOON) == "0.50 CHF/kWh"  # "NO" without a rate: the standard rate
+    assert tariff_text(tariff("T", [with_rate], tax_included="N/A"), NOON) == "0.69 CHF/kWh"  # a rate: net as well
+    assert tariff_text(tariff("T", [no_rate], tax_included="N/A"), NOON) == "0.46 CHF/kWh"  # neither: as delivered
+    assert tariff_text(tariff("T", [with_rate], tax_included="YES"), NOON) == "0.64 CHF/kWh"
+
+
+def test_the_price_valid_right_now_is_shown() -> None:
+    by_day = tariff("T", [
+        element({"start_time": "08:00", "end_time": "20:00", "day_of_week": ["MONDAY", "FRIDAY"]}, ENERGY=0.555042),
+        element({"start_time": "22:00", "end_time": "06:00"}, ENERGY=0.277521),
+        element({"min_power": 150}, ENERGY=0.740056),  # a tier by charging speed: not known here
+        element(ENERGY=0.370028),
+    ])
+    assert tariff_text(by_day, NOON) == "0.60 CHF/kWh"
+    assert tariff_text(by_day, NOON.replace(hour=23)) == "0.30 CHF/kWh"  # over midnight
+    assert tariff_text(by_day, NOON.replace(hour=5)) == "0.30 CHF/kWh"
+    assert tariff_text(by_day, NOON.replace(hour=21)) == "0.40 CHF/kWh"
+    assert tariff_text(by_day, NOON.replace(day=19)) == "0.40 CHF/kWh"  # Saturday
+    seasonal = tariff("T", [element({"start_date": "2027-01-01", "end_date": "2027-02-01"}, ENERGY=0.9), element(ENERGY=0.5)])
+    assert tariff_text(seasonal, NOON) == "0.54 CHF/kWh"
+    assert tariff_text(seasonal, NOON.replace(year=2027, month=1, day=15)) == "0.97 CHF/kWh"
+
+
+def test_tariffs_that_give_no_price() -> None:
+    assert tariff_text(tariff("T", [element(ENERGY=0.5)], currency="EUR"), NOON) is None
+    assert tariff_text(tariff("T", [element(ENERGY=0.5)], start_date_time="2027-01-01T00:00:00Z"), NOON) is None
+    assert tariff_text(tariff("T", [element(ENERGY=0.5)], end_date_time="2026-12-01T00:00:00Z"), NOON) is None
+    assert tariff_text(tariff("T", [element(FLAT=0)]), NOON) is None  # no amount at all
+    assert tariff_text(tariff("T", [element(ENERGY=0), "broken", {"price_components": [{"type": "ENERGY"}]}]), NOON) is None
+    assert tariff_text(tariff("T", [element({"min_duration": 600}, ENERGY=0.5)]), NOON) is None  # only later in a session
+
+
+def priced_evse(uid: str, evse_id: str, *tariff_ids: str, **extra) -> dict:
+    out = evse(uid, evse_id, **extra)
+    out["connectors"][0]["tariff_ids"] = list(tariff_ids)
+    out["connectors"].append("broken")
+    return out
+
+
+PRICED = [location("L1", "46.948", "7.447", [
+    priced_evse("u1", "CH*AAA*E1*1", "CONTRACT", "ADHOC"),
+    priced_evse("u2", "CH*AAA*E1*2", "CONTRACT"),
+    priced_evse("u3", "FR*073*X", "EURO", "ADHOC", "ADHOC", physical_reference="CH*AAA*E1*3"),
+    priced_evse("u4", "CH*AAA*E1*4", "GONE"),
+])]
+TARIFFS = [
+    tariff("ADHOC", [element(ENERGY=0.444033)]),
+    tariff("CONTRACT", [element(ENERGY=0.3)], kind="REGULAR"),
+    tariff("EURO", [element(ENERGY=0.3)], currency="EUR"),
+    tariff("UNTYPED", [element(ENERGY=0.3)], kind=None),
+    "broken",
+]
+
+
+async def test_prices_come_from_the_ad_hoc_tariffs_and_are_read_once(hass: HomeAssistant, aioclient_mock) -> None:
+    aioclient_mock.get(LOCATIONS_URL, text=ocpi_answer(PRICED))
+    aioclient_mock.get(STATUS_URL, text=ocpi_answer([]))
+    aioclient_mock.get(TARIFFS_URL, text=ocpi_answer(TARIFFS))
     cache = get_price_cache(hass)
     assert get_price_cache(hass) is cache
+    assert cache.lookup("CH*AAA*E1*1") is None  # nothing read yet
     await cache.async_ensure_fresh(hass)
-    assert cache.lookup("CH*A*E2", None) == "0.55 CHF/kWh"
-    assert cache.lookup("CH*B*E9", "unknown site") == "0.49 CHF/kWh"
-    assert cache.lookup("unknown charge point", "S3") == "0.61 CHF/kWh"
-    assert cache.lookup("unknown charge point", "unknown site") is None
-    assert cache.lookup(None, None) is None
+    assert cache.tariffs == 2  # the two ad-hoc ones; contract and untyped tariffs are not prices
+    assert cache.lookup("CH*AAA*E1*1") == "0.48 CHF/kWh"
+    assert cache.lookup("CHAAAE1*1", "any site") == "0.48 CHF/kWh"  # ids are compared without separators
+    assert cache.lookup("CH*AAA*E1*2") is None  # a contract tariff only
+    assert cache.lookup("CH*AAA*E1*3") == "0.48 CHF/kWh"  # found by the printed id; the euro tariff is skipped
+    assert cache.lookup("CH*AAA*E1*4") is None  # names a tariff that is not delivered
+    assert cache.lookup("unknown charge point") is None
+    assert cache.lookup(None) is None
+    calls = aioclient_mock.call_count
     await cache.async_ensure_fresh(hass)
-    assert aioclient_mock.call_count == 1  # fresh for six hours
+    assert aioclient_mock.call_count == calls  # fresh for six hours
+    stations = {"a": {"evse_id": "CH*AAA*E1*1"}, "b": {"evse_id": "CH*AAA*E1*2"}}
+    annotate_prices(cache, stations)
+    assert [s["price"] for s in stations.values()] == ["0.48 CHF/kWh", None]
 
 
 async def test_price_source_down_means_no_prices_and_no_retry_storm(hass: HomeAssistant, aioclient_mock) -> None:
-    aioclient_mock.get(PRICE_DATA_URL, status=500)
+    aioclient_mock.get(LOCATIONS_URL, text=ocpi_answer(PRICED))
+    aioclient_mock.get(STATUS_URL, text=ocpi_answer([]))
+    aioclient_mock.get(TARIFFS_URL, status=500)
     cache = get_price_cache(hass)
     await cache.async_ensure_fresh(hass)  # never raises: prices are an extra
-    assert cache.lookup("CH*A*E1", "S1") is None
+    assert cache.lookup("CH*AAA*E1*1") is None
+    calls = aioclient_mock.call_count
     await cache.async_ensure_fresh(hass)
-    assert aioclient_mock.call_count == 1
+    assert aioclient_mock.call_count == calls
+
+
+def test_a_site_shows_its_lowest_price_per_kwh() -> None:
+    def point(evse_id: str, price: str | None) -> dict:
+        return {"evse_id": evse_id, "charging_station_id": "S", "status": "Available", "price": price,
+                "latitude": 46.9, "longitude": 7.4, "operator": "CH*AAA", "street": "Weg 1", "city": "Bern", "postal_code": "3000"}
+
+    points = {"a": point("a", "2 CHF/charge"), "b": point("b", "0.69 CHF/kWh"), "c": point("c", "0.48 CHF/kWh"), "d": point("d", None)}
+    assert next(iter(group_by_location(points).values()))["price"] == "0.48 CHF/kWh"
+    assert next(iter(group_by_location({"d": point("d", None)}).values()))["price"] is None
 
 
 # ----- diagnostics ---------------------------------------------------------------

@@ -19,6 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from .ocpi import get_ocpi_cache
+from .prices import get_price_cache
 from .oicp import get_oicp_cache
 from .const import DOMAIN
 
@@ -144,5 +145,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             "charge_points": get_ocpi_cache(hass).charge_points,
             "with_live_status": get_ocpi_cache(hass).with_live_status,
         },
+        # Ad-hoc tariffs read for the prices.
+        "price_tariffs": get_price_cache(hass).tariffs,
         "entities": entities,
     }

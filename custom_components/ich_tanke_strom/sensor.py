@@ -47,7 +47,7 @@ from .localization import localized_accessibility, localized_site_status, locali
 
 _LOGGER = logging.getLogger(__name__)
 ATTRIBUTION = "Data: ich-tanke-strom.ch (BFE / EnergieSchweiz / swisstopo)"
-PRICE_ATTRIBUTION = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
+PRICE_ATTRIBUTION = "Prices: ad-hoc tariffs of the operators via ich-tanke-strom.ch (Swiss Federal Office of Energy)"
 PRICE_UNIT = "CHF/kWh"
 
 # Read-only entities fed by the entry's coordinator: nothing to limit.
@@ -471,9 +471,9 @@ class FavoriteStationSensor(CoordinatorEntity[FavoriteStationCoordinator], Senso
             "opening_hours_text": _opening_hours_display(station, self._hass_ref)
             or t("opening_unknown", self._hass_ref),
             "closed_all_day_today": is_closed_all_day_today(station),
-            # Published ad-hoc price ("0.57 CHF/kWh"), None for the roughly
-            # three quarters of operators that publish none — the bundled
-            # card renders a price line only when present.
+            # Published ad-hoc price ("0.57 CHF/kWh"), None where the
+            # operator publishes no ad-hoc tariff — the bundled card
+            # renders a price line only when present.
             "price": station.get("price"),
             "payment_options": station.get("payment_options"),
             # Operator's declaration that this charge point is supplied with
@@ -576,15 +576,14 @@ class FavoriteStationIdSensor(CoordinatorEntity[FavoriteStationCoordinator], Sen
 
 
 class FavoriteStationPriceSensor(CoordinatorEntity[FavoriteStationCoordinator], SensorEntity):
-    """Published ad-hoc (direct payment) price at this favorite station, as
-    listed in the Swiss eMobility price atlas — e.g. "0.57 CHF/kWh". Kept as
-    the source's free-text (some operators add time components like
-    "+ 0.25 CHF/Min (> 1h)"), so no numeric device class. Only about a
-    quarter of Swiss sites publish a price; the rest show a localized
-    "not published"."""
+    """Published ad-hoc (direct payment) price at this favorite station, from
+    the operator's ad-hoc tariff — e.g. "0.57 CHF/kWh". Kept as a text (some
+    operators add a time fee like "+ 0.25 CHF/Min (> 1h)"), so no numeric
+    device class. Only some operators publish an ad-hoc tariff; the rest
+    show a localized "not published"."""
 
     _attr_has_entity_name = True
-    _attr_attribution = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
+    _attr_attribution = PRICE_ATTRIBUTION
 
     def __init__(self, hass: HomeAssistant, coordinator: FavoriteStationCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
@@ -702,9 +701,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
             # True on full-day closures (e.g. Sundays) — the card badge says
             # "closed today" instead of just "closed" then.
             "closed_all_day_today": is_closed_all_day_today(location),
-            # Published ad-hoc price ("0.57 CHF/kWh"), None for the roughly
-            # three quarters of operators that publish none — the bundled
-            # card renders a price line only when present.
+            # Published ad-hoc price ("0.57 CHF/kWh"), None where the
+            # operator publishes no ad-hoc tariff — the bundled card
+            # renders a price line only when present.
             "price": location.get("price"),
             "latitude": location.get("latitude"),
             "longitude": location.get("longitude"),
@@ -757,11 +756,11 @@ class FavoriteLocationStatusSensor(CoordinatorEntity[FavoriteLocationCoordinator
 
 class FavoriteLocationPriceSensor(CoordinatorEntity[FavoriteLocationCoordinator], SensorEntity):
     """Published ad-hoc (direct payment) price at this favorite site — see
-    FavoriteStationPriceSensor. Site-level by nature: every connector at a
-    site carries the same published price."""
+    FavoriteStationPriceSensor. Prices belong to charge points; the site
+    shows the lowest price per kWh among them."""
 
     _attr_has_entity_name = True
-    _attr_attribution = "Prices: Ladepreisatlas Swiss eMobility (chargeprice.app) via BFE / data.geo.admin.ch"
+    _attr_attribution = PRICE_ATTRIBUTION
 
     def __init__(
         self, hass: HomeAssistant, coordinator: FavoriteLocationCoordinator, entry: ConfigEntry, site_slug: str

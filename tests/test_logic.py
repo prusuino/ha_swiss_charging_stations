@@ -15,7 +15,6 @@ from custom_components.ich_tanke_strom.coordinator import (
     site_status,
     weekly_opening_periods,
 )
-from custom_components.ich_tanke_strom.prices import _parse_prices
 
 ZURICH = ZoneInfo("Europe/Zurich")
 HOURS = [{"on": "Monday", "Period": [{"begin": "07:30", "end": "20:00"}]}, {"on": "Saturday", "Period": {"begin": "08:00", "end": "17:00"}}]
@@ -102,15 +101,3 @@ def test_filters():
     assert set(apply_filters(stations, 0, FILTER_ALL, STATUS_AVAILABLE, FILTER_ALL)) == {"fast"}
     assert set(apply_filters(stations, 0, FILTER_ALL, STATUS_OCCUPIED, "CH*B")) == {"slow"}
     assert apply_filters(stations, 0, FILTER_ALL, STATUS_OCCUPIED, "CH*A") == {}
-
-
-def test_published_prices_from_the_popup_html():
-    row = '<tr><td><a href="https://ladepreiskarte.ch/?stationids={ids}" target="_blank">Preis</a></td><td> {price} </td></tr>'
-    data = {"features": [
-        {"id": "S1", "properties": {"description": row.format(ids="CH*A*E1,CH*A*E2", price="0.55 CHF/kWh")}},
-        {"id": "S2", "properties": {"description": row.format(ids="CH*B*E9", price="Bitte beim Anbieter nachfragen")}},
-        {"id": "S3", "properties": {}},
-    ]}
-    by_evse, by_station = _parse_prices(data)
-    assert by_station == {"S1": "0.55 CHF/kWh"}  # the fallback text without a digit is not a price
-    assert by_evse == {"CH*A*E1": "0.55 CHF/kWh", "CH*A*E2": "0.55 CHF/kWh"}

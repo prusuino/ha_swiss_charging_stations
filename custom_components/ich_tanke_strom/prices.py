@@ -1,60 +1,63 @@
-"""Ad-hoc charging price lookup from the federal geodata portal.
+"""Ad-hoc charging prices from the tariffs of the ich-tanke-strom.ch API.
 
-The WFS source this integration reads stations from carries no price
-information at all. The public GeoJSON behind map.geo.admin.ch's
-charging-station layer does: for operators that publish their ad-hoc
-(direct payment) prices to the Swiss eMobility price atlas, the per-site
-popup HTML in that file contains a price row (e.g. "0.57 CHF/kWh"),
-republished as open data on data.geo.admin.ch. About a quarter of all
-Swiss sites carry a price this way; the rest only show a "consult your
-provider" fallback and stay unknown here.
+Operators deliver their tariffs to the charging-station registry of the Swiss
+Federal Office of Energy over OCPI; a connector names the tariffs that apply
+to it. Only tariffs the operator marks as AD_HOC_PAYMENT are taken: they are
+the prices for paying on the spot, the ones ich-tanke-strom.ch itself shows.
+Tariffs without a type, or of the type REGULAR, are contract prices of the
+operator and are left out.
 
-This module downloads that file, extracts the price text per site, and
-indexes it by EvseID and ChargingStationId so the coordinators can
-annotate their stations. Prices change rarely compared to availability,
-so one cache shared by every config entry refreshes at most every
-PRICE_MAX_AGE_HOURS — and only best-effort: a price fetch failure must
-never break a status refresh.
+The tariffs are raw billing data, so they are turned into what a driver
+pays:
+
+- amounts are mostly net of VAT and are shown including it. Operators
+  declare this in two ways: tax_included "NO", with or without a rate on the
+  price components, or a rate on the components while tax_included says
+  "N/A". Both count as net; without a rate the Swiss standard rate is used.
+  Only a tariff without any of the two is taken as it is;
+- a time fee is priced per hour and shown per minute, with the time from
+  which it is charged where the tariff has a free period first;
+- a tariff can change over the day or the week: the price valid right now
+  is shown;
+- parking fees for a car that is no longer charging are not part of the
+  price text.
+
+The result is a short text such as "0.48 CHF/kWh + 0.50 CHF/Min (> 1h)",
+which price_parts() reads back into numbers.
+
+One cache shared by every config entry reads the tariffs at most every
+PRICE_MAX_AGE_HOURS, and only best effort: a failure must never break a
+status refresh.
 """
 from __future__ import annotations
 
 import asyncio
-import html
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN
+from .ocpi import MAX_PAGES, OCPI_BASE_URL, OcpiCache, async_read_page, get_ocpi_cache
 
 _LOGGER = logging.getLogger(__name__)
 
-# The GeoJSON rendered by map.geo.admin.ch's "Ladepunkte für Elektroautos"
-# layer. Always the German variant — the price value itself ("0.5 CHF/kWh")
-# is language-neutral, and the price row is located via the language-
-# independent price-atlas link, not the localized label text.
-PRICE_DATA_URL = (
-    "https://data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/data/"
-    "ch.bfe.ladestellen-elektromobilitaet_de.json"
-)
-PRICE_FETCH_TIMEOUT_SECONDS = 60
+TARIFFS_URL = OCPI_BASE_URL + "tariffs?limit=1000"
 PRICE_MAX_AGE_HOURS = 6
+AD_HOC = "AD_HOC_PAYMENT"
+CURRENCY = "CHF"
+# Swiss standard VAT rate, for net tariffs that name no rate.
+STANDARD_VAT_PERCENT = 8.1
+# Opening hours and tariffs of Swiss charge points are in Swiss local time.
+_ZONE = ZoneInfo("Europe/Zurich")
+_WEEKDAYS = ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+# The price text of a tariff is worked out again when this many minutes have
+# passed, so that a tariff that changes over the day is followed.
+_TEXT_MINUTES = 5
 
 _DATA_KEY = f"{DOMAIN}_price_cache"
-
-# The price row only exists for sites with a published price; its label cell
-# links to the price-atlas dataset, which uniquely marks the row in every
-# language. The value cell is plain text.
-_PRICE_ROW = re.compile(
-    r"ladepreiskarte[^\"]*\"[^>]*>[^<]*</a>\s*</td>\s*<td>\s*([^<]*?)\s*</td>",
-    re.S,
-)
-# The site's feedback link enumerates every EvseID at the site — the only
-# place the (whole-site) GeoJSON exposes them, and exactly the ids the WFS
-# source uses, so it doubles as the join key between the two sources.
-_STATION_IDS = re.compile(r"stationids=([^\"&]+)")
 
 
 _NUMBER = r"(\d+(?:[.,]\d+)?)"
@@ -94,58 +97,140 @@ def energy_price(text: str | None) -> float | None:
     return price_parts(text)["per_kwh"]
 
 
-def _parse_prices(data: dict) -> tuple[dict[str, str], dict[str, str]]:
-    """Extract price text per site from the GeoJSON's popup HTML. Returns
-    (by_evse_id, by_charging_station_id)."""
-    by_evse: dict[str, str] = {}
-    by_station: dict[str, str] = {}
-    for feature in data.get("features", []):
-        description = (feature.get("properties") or {}).get("description") or ""
-        price_match = _PRICE_ROW.search(description)
-        if not price_match:
+def _number_or_none(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _applies_now(restrictions: dict | None, now: datetime) -> bool:
+    """True when a tariff element applies at this moment to a session that
+    is just starting. An element limited to a minimum power or current is one
+    tier of a tariff by charging speed; which tier a car reaches is not known
+    here, so the element without that limit is the one shown."""
+    r = restrictions or {}
+    if r.get("min_power") is not None or r.get("min_current") is not None:
+        return False
+    days = r.get("day_of_week")
+    if days and _WEEKDAYS[now.weekday()] not in days:
+        return False
+    start, end = r.get("start_time"), r.get("end_time")
+    if start and end:
+        clock = now.strftime("%H:%M")
+        inside = start <= clock < end if start <= end else (clock >= start or clock < end)
+        if not inside:
+            return False
+    day = now.strftime("%Y-%m-%d")
+    if r.get("start_date") and day < str(r["start_date"]):
+        return False
+    return not (r.get("end_date") and day >= str(r["end_date"]))
+
+
+def _from_start(restrictions: dict | None) -> bool:
+    """False for an element that only applies later in a session."""
+    r = restrictions or {}
+    return not (_number_or_none(r.get("min_duration")) or 0) > 0 and not (_number_or_none(r.get("min_kwh")) or 0) > 1
+
+
+def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
+    """The price of an ad-hoc tariff as a driver pays it right now, e.g.
+    "0.48 CHF/kWh + 0.50 CHF/Min (> 1h) + 1 CHF/charge". None when the
+    tariff is not in Swiss francs, not valid now or names no amount."""
+    now = (now or datetime.now(_ZONE)).astimezone(_ZONE)
+    if tariff.get("currency") != CURRENCY:
+        return None
+    stamp = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if tariff.get("start_date_time") and stamp < str(tariff["start_date_time"]):
+        return None
+    if tariff.get("end_date_time") and stamp >= str(tariff["end_date_time"]):
+        return None
+    declared = tariff.get("tax_included")
+    energy = minute = session = None
+    after_seconds = free_seconds = 0.0
+    for element in tariff.get("elements") or []:
+        if not isinstance(element, dict):
             continue
-        price = html.unescape(re.sub(r"\s+", " ", price_match.group(1))).strip()
-        # Sites without a published price carry the same row with a localized
-        # "please consult your provider" fallback text — a real price always
-        # contains a digit ("0.5 CHF/kWh"), the fallback never does.
-        if not price or not any(ch.isdigit() for ch in price):
+        restrictions = element.get("restrictions") or {}
+        if not _applies_now(restrictions, now):
             continue
-        station_id = feature.get("id")
-        if station_id:
-            by_station[str(station_id)] = price
-        ids_match = _STATION_IDS.search(description)
-        if ids_match:
-            for evse_id in ids_match.group(1).split(","):
-                if evse_id:
-                    by_evse[evse_id] = price
-    return by_evse, by_station
+        for component in element.get("price_components") or []:
+            price = _number_or_none(component.get("price"))
+            if price is None:
+                continue
+            vat = _number_or_none(component.get("vat"))
+            if declared == "NO":
+                price *= 1 + (vat if vat is not None else STANDARD_VAT_PERCENT) / 100
+            elif declared != "YES" and vat:
+                price *= 1 + vat / 100
+            kind = component.get("type")
+            if kind == "ENERGY" and energy is None and _from_start(restrictions):
+                energy = price
+            elif kind == "FLAT" and session is None and price > 0 and _from_start(restrictions):
+                session = price
+            elif kind == "TIME" and minute is None:
+                if price > 0:
+                    minute = price / 60  # priced per hour
+                    after_seconds = _number_or_none(restrictions.get("min_duration")) or free_seconds
+                else:
+                    # A free first period: the fee of a later element starts after it.
+                    free_seconds = _number_or_none(restrictions.get("max_duration")) or free_seconds
+    if minute is not None and round(minute, 2) <= 0:
+        minute = None
+    if not ((energy or 0) > 0 or minute or session):
+        return None
+    parts = []
+    if energy is not None:
+        parts.append(f"{energy:.2f} CHF/kWh")
+    if minute:
+        text = f"{minute:.2f} CHF/Min"
+        minutes = round(after_seconds / 60)
+        if minutes > 0:
+            text += f" (> {minutes // 60}h)" if minutes % 60 == 0 else f" (> {minutes} min)"
+        parts.append(text)
+    if session:
+        parts.append(f"{round(session, 2):g} CHF/charge")
+    return " + ".join(parts)
 
 
 class PriceCache:
     """One instance per HA instance, shared by every config entry."""
 
     def __init__(self) -> None:
-        self._by_evse: dict[str, str] = {}
-        self._by_station: dict[str, str] = {}
+        # (country code, party id, tariff id) -> ad-hoc tariff
+        self._tariffs: dict[tuple, dict] = {}
+        self._texts: dict[tuple, tuple[int, str | None]] = {}
+        self._ocpi: OcpiCache | None = None
         self._fetched_at: datetime | None = None
         self._lock = asyncio.Lock()
+
+    @property
+    def tariffs(self) -> int:
+        """Number of ad-hoc tariffs read."""
+        return len(self._tariffs)
 
     async def async_ensure_fresh(self, hass: HomeAssistant) -> None:
         """Refresh the cache if stale. Best-effort: on failure the previous
         (possibly empty) data stays in place and the next refresh retries."""
         async with self._lock:
+            self._ocpi = get_ocpi_cache(hass)
             if self._fetched_at and datetime.now() - self._fetched_at < timedelta(hours=PRICE_MAX_AGE_HOURS):
                 return
             try:
-                session = async_get_clientsession(hass)
-                async with session.get(PRICE_DATA_URL, timeout=PRICE_FETCH_TIMEOUT_SECONDS) as resp:
-                    resp.raise_for_status()
-                    data = await resp.json(content_type=None)
-                self._by_evse, self._by_station = await hass.async_add_executor_job(_parse_prices, data)
+                # The connectors that name the tariffs come with the locations.
+                await self._ocpi.async_ensure_fresh(hass)
+                tariffs: dict[tuple, dict] = {}
+                url: str | None = TARIFFS_URL
+                for _ in range(MAX_PAGES):
+                    if not url:
+                        break
+                    data, url = await async_read_page(hass, url)
+                    for tariff in data:
+                        if isinstance(tariff, dict) and tariff.get("type") == AD_HOC:
+                            tariffs[(tariff.get("country_code"), tariff.get("party_id"), tariff.get("id"))] = tariff
+                self._tariffs, self._texts = tariffs, {}
                 self._fetched_at = datetime.now()
-                _LOGGER.debug(
-                    "Price data refreshed: %d sites with a published price", len(self._by_station)
-                )
+                _LOGGER.debug("Price data refreshed: %d ad-hoc tariffs", len(tariffs))
             except Exception:  # noqa: BLE001 - price lookup is an optional extra, never break a refresh
                 # Back off a full cycle after a failure too — without this,
                 # an outage of the price source would add a failing extra
@@ -153,14 +238,26 @@ class PriceCache:
                 self._fetched_at = datetime.now()
                 _LOGGER.warning("Fetching charging price data failed; prices unavailable", exc_info=True)
 
-    def lookup(self, evse_id: str | None, charging_station_id: str | None) -> str | None:
-        """Price text for one connector, or None if its operator publishes
-        none. EvseID first — it survives the address-merge grouping where no
-        single ChargingStationId covers the site."""
-        if evse_id and evse_id in self._by_evse:
-            return self._by_evse[evse_id]
-        if charging_station_id and charging_station_id in self._by_station:
-            return self._by_station[charging_station_id]
+    def _text(self, key: tuple, now: datetime) -> str | None:
+        bucket = int(now.timestamp() // (_TEXT_MINUTES * 60))
+        kept = self._texts.get(key)
+        if kept is None or kept[0] != bucket:
+            kept = (bucket, tariff_text(self._tariffs[key], now))
+            self._texts[key] = kept
+        return kept[1]
+
+    def lookup(self, evse_id: str | None, charging_station_id: str | None = None) -> str | None:
+        """Price text for one charge point, or None if its operator publishes
+        no ad-hoc tariff for it. The tariffs belong to charge points, so the
+        site id is not used."""
+        if not evse_id or self._ocpi is None or not self._tariffs:
+            return None
+        now = datetime.now(_ZONE)
+        for key in self._ocpi.tariff_keys(evse_id):
+            if key in self._tariffs:
+                text = self._text(key, now)
+                if text:
+                    return text
         return None
 
 

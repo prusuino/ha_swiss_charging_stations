@@ -433,9 +433,14 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
         # to be occupied either.
         g["count_unknown"] = sum(1 for c in connectors.values() if (c.get("status") or "Unknown") == "Unknown")
         # Published ad-hoc price, when the coordinator annotated one (see
-        # prices.py). Site-level by nature — every connector at a site
-        # carries the same published price.
-        g["price"] = next((c.get("price") for c in connectors.values() if c.get("price")), None)
+        # prices.py). Prices belong to charge points and can differ within a
+        # site (AC and DC): the site carries the lowest price per kWh.
+        priced = [c["price"] for c in connectors.values() if isinstance(c.get("price"), str) and c["price"]]
+        g["price"] = min(
+            priced,
+            key=lambda text: (energy_price(text) is None, energy_price(text) or 0),
+            default=None,
+        )
         g.setdefault("is_synthetic", False)
     return merged
 
