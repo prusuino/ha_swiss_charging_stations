@@ -229,6 +229,10 @@
     "favorite_missing": {
       "title": "Swiss Charging Stations: Favorit nicht mehr gelistet",
       "description": "Der Favorit {station} ist nicht mehr in den Daten des Ladestationen-Verzeichnisses. Der Ladepunkt oder Standort wurde möglicherweise entfernt oder umnummeriert. Seine Entitäten bleiben nicht verfügbar. Wähle über „Neu konfigurieren“ im Menü des Eintrags einen anderen oder entferne den Eintrag; dieser Hinweis verschwindet, sobald der Favorit wieder gelistet ist."
+    },
+    "favorite_not_in_api": {
+      "title": "Swiss Charging Stations: Favorit auf der neuen Plattform nicht gelistet",
+      "description": "Die bisherigen Datenquellen von ich-tanke-strom.ch liefern zurzeit keine Daten, und die neue Plattform des Ladestationen-Verzeichnisses führt den Favoriten {station} (noch) nicht: Die Betreiber werden nach und nach angebunden. Seine Entitäten bleiben nicht verfügbar. Es muss nichts geändert werden; dieser Hinweis verschwindet, sobald der Favorit wieder gelistet ist. Bleibt sein Betreiber aus, wähle über „Neu konfigurieren“ im Menü des Eintrags einen anderen."
     }
   },
   "exceptions": {
@@ -240,6 +244,9 @@
     },
     "site_missing": {
       "message": "Der Standort {station} hat in den Daten von ich-tanke-strom.ch keine Ladepunkte mehr."
+    },
+    "favorite_not_in_api": {
+      "message": "Die neue Plattform von ich-tanke-strom.ch führt {station} (noch) nicht, und die bisherigen Datenquellen liefern keine Daten."
     }
   }
 }

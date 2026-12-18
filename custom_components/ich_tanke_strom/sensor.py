@@ -266,6 +266,9 @@ class ChargingStationsFreeSensor(CoordinatorEntity[IchTankeStromCoordinator], Se
             "radius_km": self._entry.data.get(CONF_RADIUS_KM),
             "total_in_radius": data.get("count_total", 0),
             "total_after_filter": data.get("count_filtered", 0),
+            # Charge points without a reported status: not counted as free,
+            # but not known to be occupied either.
+            "unknown_after_filter": data.get("count_unknown_filtered", 0),
             "filter_min_power_kw": options.get(CONF_MIN_POWER_KW, DEFAULT_MIN_POWER_KW),
             "filter_plug_type": options.get(CONF_PLUG_TYPE, FILTER_ALL),
             "filter_status": options.get(CONF_STATUS, FILTER_ALL),
@@ -674,6 +677,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
         }
         return {
             "count_total": location.get("count_total", 0),
+            # Charge points without a reported status: not free, but not
+            # known to be occupied either.
+            "count_unknown": location.get("count_unknown", 0),
             "available_by_plug_type": available_by_plug_type,
             "accessibility": accessibility,
             "accessibility_text": localized_accessibility(accessibility, self._hass_ref),

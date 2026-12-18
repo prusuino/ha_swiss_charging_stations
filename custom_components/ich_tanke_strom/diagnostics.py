@@ -130,8 +130,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             "options": _entry_values(entry.options),
         },
         "coordinators": {name: _coordinator_info(c) for name, c in _coordinators(hass, entry).items() if c is not None},
-        # True while the GeoServer is down and the OICP files are read instead.
-        "source": "oicp_files" if get_oicp_cache(hass).in_use else "wfs",
+        # "oicp_files" while the GeoServer is down and the OICP files are
+        # read instead, "ocpi_only" while neither delivers.
+        "source": (
+            "ocpi_only"
+            if not get_oicp_cache(hass).delivering
+            else "oicp_files" if get_oicp_cache(hass).in_use else "wfs"
+        ),
         # The new API of ich-tanke-strom.ch: how many charge points it lists
         # and for how many it supplies the live status.
         "ocpi": {

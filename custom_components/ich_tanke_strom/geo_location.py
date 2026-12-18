@@ -226,6 +226,10 @@ class ChargingSiteEvent(GeolocationEvent):
         status = site_status(location)
         if status in ("closed", "out_of_service"):
             return localized_site_status(status, self._hass_ref)
+        if location.get("count_unknown", 0) >= len(connectors):
+            # No charge point reports a status: "0/14 available" would read
+            # as fully occupied.
+            return localized_status("Unknown", self._hass_ref)
         return t(
             "map_label_free",
             self._hass_ref,
@@ -257,6 +261,7 @@ class ChargingSiteEvent(GeolocationEvent):
             "status": self._status_label(),
             "count_available": location.get("count_available", 0),
             "count_total": location.get("count_total", len(connectors)),
+            "count_unknown": location.get("count_unknown", 0),
             "max_power_kw": self._max_power_kw(location),
             "plug_types": plug_types,
             "operator": location.get("operator") or t("unknown_operator", self._hass_ref),

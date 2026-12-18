@@ -5,6 +5,8 @@ query (rough server-side pre-filtering) plus exact Haversine distance
 filtering in code — a tested DWITHIN radius query did not return correctly
 filtered results on this server. When the WFS fails, the same data is read
 from the OICP files on data.geo.admin.ch and filtered locally (oicp.py).
+When neither delivers, as since 18 December 2026, the stations come from the
+new API alone (ocpi.py), which does not list every charge point yet.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -45,7 +48,7 @@ from .const import (
     WFS_URL,
 )
 from .ocpi import OcpiCache, get_ocpi_cache
-from .oicp import OicpCache, get_oicp_cache
+from .oicp import get_oicp_cache
 from .prices import annotate_prices, energy_price, get_price_cache
 
 _LOGGER = logging.getLogger(__name__)
@@ -117,7 +120,7 @@ def _parse_station(feature: dict, lat: float | None = None, lon: float | None = 
 
 # Errors that mean "the WFS did not deliver": network, HTTP status, timeout,
 # or a body that is not the expected JSON.
-_WFS_ERRORS = (aiohttp.ClientError, TimeoutError, ValueError)
+_WFS_ERRORS = (aiohttp.ClientError, TimeoutError, OSError, ValueError)
 
 
 async def _wfs_features(hass: HomeAssistant, params: dict, timeout: int) -> list[dict] | None:
@@ -141,10 +144,37 @@ async def _wfs_features(hass: HomeAssistant, params: dict, timeout: int) -> list
     return features
 
 
-async def _oicp(hass: HomeAssistant) -> OicpCache:
+async def _previous_features(hass: HomeAssistant, params: dict, timeout: int, from_files) -> list[dict] | None:
+    """Features of the previous source: from the WFS, else from the OICP
+    files through `from_files(cache)`. None when neither delivers; the
+    caller then goes on with the new API alone."""
+    features = await _wfs_features(hass, params, timeout)
+    if features is not None:
+        return features
     cache = get_oicp_cache(hass)
-    await cache.async_ensure_fresh(hass)
-    return cache
+    try:
+        await cache.async_ensure_fresh(hass)
+    except Exception as err:  # noqa: BLE001 - whatever the reason, the files did not deliver
+        cache.files_failed(err)
+        return None
+    cache.files_ok()
+    return from_files(cache)
+
+
+def previous_source_delivers(hass: HomeAssistant) -> bool:
+    """False while neither the WFS nor the OICP files deliver charge points.
+    A favorite that is not found then is not gone: the new API, the only
+    source left, just does not list it."""
+    return get_oicp_cache(hass).delivering
+
+
+def _need_a_source(features: list[dict] | None, ocpi: OcpiCache) -> list[dict]:
+    """The features to go on with; raises when no source delivered at all."""
+    if features is not None:
+        return features
+    if not ocpi.usable():
+        raise ConnectionError("neither the previous sources nor the new API of ich-tanke-strom.ch deliver data")
+    return []
 
 
 async def _ocpi(hass: HomeAssistant) -> OcpiCache:
@@ -177,9 +207,11 @@ async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radi
         ),
         "cql_filter": f"bbox(geometry,{bbox})",
     }
-    features = await _wfs_features(hass, params, FETCH_TIMEOUT_SECONDS)
-    if features is None:
-        features = (await _oicp(hass)).features_in_area(lat, lon, radius_km)
+    features = await _previous_features(
+        hass, params, FETCH_TIMEOUT_SECONDS, lambda files: files.features_in_area(lat, lon, radius_km)
+    )
+    ocpi = await _ocpi(hass)
+    features = _need_a_source(features, ocpi)
 
     stations: dict[str, dict] = {}
     for feature in features:
@@ -196,7 +228,6 @@ async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radi
 
     # Live status from the new API for the charge points it knows, and the
     # charge points only it lists.
-    ocpi = await _ocpi(hass)
     ocpi.apply_status(stations)
     for station_id, station in ocpi.additional_stations(lat, lon, radius_km, stations).items():
         station["distance_km"] = round(haversine_km(lat, lon, station["latitude"], station["longitude"]), 2)
@@ -221,10 +252,9 @@ async def async_fetch_station_by_id(hass: HomeAssistant, evse_id: str) -> dict |
         "outputFormat": "application/json",
         "cql_filter": f"EvseID='{escaped_id}'",
     }
-    features = await _wfs_features(hass, params, 30)
-    if features is None:
-        features = (await _oicp(hass)).features_by_evse_ids([evse_id])
+    features = await _previous_features(hass, params, 30, lambda files: files.features_by_evse_ids([evse_id]))
     ocpi = await _ocpi(hass)
+    features = _need_a_source(features, ocpi)
     if not features:
         # A charge point only the new API lists.
         return ocpi.station_by_evse_id(evse_id)
@@ -249,16 +279,15 @@ async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[s
         "outputFormat": "application/json",
         "cql_filter": f"EvseID IN ({escaped})",
     }
-    features = await _wfs_features(hass, params, 30)
-    if features is None:
-        features = (await _oicp(hass)).features_by_evse_ids(evse_ids)
+    features = await _previous_features(hass, params, 30, lambda files: files.features_by_evse_ids(evse_ids))
+    ocpi = await _ocpi(hass)
+    features = _need_a_source(features, ocpi)
     stations: dict[str, dict] = {}
     for feature in features:
         station = _parse_station(feature)
         if station is None or not station.get("evse_id"):
             continue
         stations[station["evse_id"]] = station
-    ocpi = await _ocpi(hass)
     ocpi.apply_status(stations)
     for evse_id in evse_ids:
         if evse_id not in stations:
@@ -285,9 +314,10 @@ async def async_fetch_station_location(hass: HomeAssistant, charging_station_id:
         "outputFormat": "application/json",
         "cql_filter": f"ChargingStationId='{escaped_id}'",
     }
-    features = await _wfs_features(hass, params, 30)
-    if features is None:
-        features = (await _oicp(hass)).features_by_station_id(charging_station_id)
+    features = await _previous_features(
+        hass, params, 30, lambda files: files.features_by_station_id(charging_station_id)
+    )
+    features = _need_a_source(features, ocpi)
     stations: dict[str, dict] = {}
     for feature in features:
         station = _parse_station(feature)
@@ -399,6 +429,9 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
         g["opening_times"] = first.get("opening_times") or []
         g["count_total"] = len(connectors)
         g["count_available"] = sum(1 for c in connectors.values() if c.get("status") == "Available")
+        # Charge points without a reported status: not free, but not known
+        # to be occupied either.
+        g["count_unknown"] = sum(1 for c in connectors.values() if (c.get("status") or "Unknown") == "Unknown")
         # Published ad-hoc price, when the coordinator annotated one (see
         # prices.py). Site-level by nature — every connector at a site
         # carries the same published price.
@@ -584,6 +617,47 @@ def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
     return sites
 
 
+def site_of(location_id: str, connectors: dict[str, dict]) -> dict:
+    """The connectors as one site under the given id, whatever site ids they
+    carry: a favorite site read from the new API arrives under that API's
+    own site ids, sometimes more than one."""
+    one = {evse_id: {**c, "charging_station_id": location_id} for evse_id, c in connectors.items()}
+    groups = group_by_location(one)
+    if location_id in groups:
+        return groups[location_id]
+    merged = {evse_id: c for g in groups.values() for evse_id, c in g["connectors"].items()}
+    first = next(iter(groups.values()))
+    return {
+        **first,
+        "location_id": location_id,
+        "connectors": merged,
+        "count_total": len(merged),
+        "count_available": sum(g["count_available"] for g in groups.values()),
+        "count_unknown": sum(g["count_unknown"] for g in groups.values()),
+        "price": next((g["price"] for g in groups.values() if g.get("price")), None),
+    }
+
+
+def _not_found(
+    hass: HomeAssistant, issues: IssueReporter, station: str, missing_key: str, message: str
+) -> UpdateFailed:
+    """The failure for a favorite no source lists. While the previous
+    sources deliver, it is gone from the data (`missing_key`). While they do
+    not, it is only not listed by the new API, which says nothing about the
+    station itself."""
+    if previous_source_delivers(hass):
+        issues.clear("favorite_not_in_api")
+        issues.raise_now("favorite_missing", {"station": station})
+        return _failed(missing_key, message, station=station)
+    issues.clear("favorite_missing")
+    issues.raise_now("favorite_not_in_api", {"station": station})
+    return _failed(
+        "favorite_not_in_api",
+        f"{station} is not listed by the new ich-tanke-strom.ch API, and the previous sources deliver no data",
+        station=station,
+    )
+
+
 def _failed(key: str, message: str, **placeholders: str) -> UpdateFailed:
     """A failed refresh: the plain message for the log, the key for the translated one."""
     return UpdateFailed(message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
@@ -681,6 +755,7 @@ class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
             "count_available_filtered": sum(
                 1 for s in filtered.values() if s["status"] == "Available"
             ),
+            "count_unknown_filtered": sum(1 for s in filtered.values() if s["status"] == "Unknown"),
         }
 
 
@@ -707,11 +782,15 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
             raise _failed("unreachable", f"ich-tanke-strom.ch unreachable: {err}", error=str(err)) from err
         self.issues.clear("unreachable")
         if station is None:
-            self.issues.raise_now("favorite_missing", {"station": evse_id})
-            raise _failed(
-                "favorite_missing", f"Station {evse_id} no longer found in ich-tanke-strom.ch data", station=evse_id
+            raise _not_found(
+                self.hass,
+                self.issues,
+                evse_id,
+                "favorite_missing",
+                f"Station {evse_id} no longer found in ich-tanke-strom.ch data",
             )
         self.issues.clear("favorite_missing")
+        self.issues.clear("favorite_not_in_api")
         price_cache = get_price_cache(self.hass)
         await price_cache.async_ensure_fresh(self.hass)
         station["price"] = price_cache.lookup(station.get("evse_id"), station.get("charging_station_id"))
@@ -742,24 +821,48 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
                 connectors = await async_fetch_stations_by_evse_ids(self.hass, evse_ids)
             else:
                 connectors = await async_fetch_station_location(self.hass, location_id)
+                if not connectors and not previous_source_delivers(self.hass):
+                    known = self._registered_evse_ids()
+                    if known:
+                        connectors = await async_fetch_stations_by_evse_ids(self.hass, known)
         except Exception as err:
             self.issues.failure("unreachable", {"host": "ich-tanke-strom.ch"})
             raise _failed("unreachable", f"ich-tanke-strom.ch unreachable: {err}", error=str(err)) from err
         self.issues.clear("unreachable")
         if not connectors:
-            self.issues.raise_now("favorite_missing", {"station": location_id})
-            raise _failed(
+            raise _not_found(
+                self.hass,
+                self.issues,
+                location_id,
                 "site_missing",
                 f"Location {location_id} no longer has any connectors in ich-tanke-strom.ch data",
-                station=location_id,
             )
         self.issues.clear("favorite_missing")
+        self.issues.clear("favorite_not_in_api")
 
         price_cache = get_price_cache(self.hass)
         await price_cache.async_ensure_fresh(self.hass)
         annotate_prices(price_cache, connectors)
 
         groups = group_by_location(connectors)
-        if evse_ids:
+        if location_id in groups:
+            return groups[location_id]
+        if evse_ids and previous_source_delivers(self.hass):
             return max(groups.values(), key=lambda g: len(g["connectors"]))
-        return groups[location_id]
+        return site_of(location_id, connectors)
+
+    def _registered_evse_ids(self) -> list[str]:
+        """The EvseIDs of this site as the entity registry knows them, from
+        the status sensor of each charge point ("<entry>_<EvseID>_status").
+        A site pinned by its ChargingStationId stores no EvseIDs, and the
+        new API does not know the ids of the previous source's sites: its
+        charge points are the only way to find the site there."""
+        prefix, suffix = f"{self._entry.entry_id}_", "_status"
+        ids = []
+        for entity in er.async_entries_for_config_entry(er.async_get(self.hass), self._entry.entry_id):
+            unique_id = entity.unique_id
+            if entity.domain == "sensor" and unique_id.startswith(prefix) and unique_id.endswith(suffix):
+                evse_id = unique_id[len(prefix):-len(suffix)]
+                if evse_id and evse_id != "site":
+                    ids.append(evse_id)
+        return sorted(ids)

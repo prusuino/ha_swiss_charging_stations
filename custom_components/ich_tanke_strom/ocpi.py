@@ -49,8 +49,12 @@ LOCATIONS_MAX_AGE_HOURS = 6
 STATUS_MIN_INTERVAL_SECONDS = 60
 # A change can be retrieved a little after it happened: ask with an overlap.
 STATUS_OVERLAP_SECONDS = 300
-# The status endpoint returns at most 5000 records and has no further pages.
+# The status endpoint returns at most 5000 records and has no further pages:
+# of the charge points changed since date_from, the 5000 changed longest ago.
+# A read that comes back full is therefore continued from the newest change
+# it delivered, at most this many times.
 STATUS_LIMIT = 5000
+STATUS_MAX_REQUESTS = 8
 # Without a successful status read for this long the kept status values are
 # no longer applied; the previous source's status is shown instead.
 STATUS_STALE_AFTER_SECONDS = 600
@@ -121,6 +125,14 @@ def _opening_times(location: dict) -> tuple[bool | None, list[dict]]:
     return (False if times or "twentyfourseven" in opening else None), times
 
 
+def _text(value: Any) -> str | None:
+    """Text of the API without the tabs and trailing blanks some operators
+    deliver in names and addresses."""
+    if value is None:
+        return None
+    return " ".join(str(value).split()) or None
+
+
 def _metres(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dy = (lat2 - lat1) * KM_PER_DEGREE * 1000
     dx = (lon2 - lon1) * KM_PER_DEGREE * 1000 * math.cos(math.radians(lat1))
@@ -162,10 +174,10 @@ def station_from_ocpi(location: dict, evse: dict, status: str | None, last_updat
         "power_kw": int(power) if float(power).is_integer() else round(power, 1),
         "plugs": plugs,
         "operator": f"{location.get('country_code')}*{location.get('party_id')}",
-        "station_name": location.get("name") or (location.get("operator") or {}).get("name"),
-        "street": location.get("address"),
-        "city": location.get("city"),
-        "postal_code": str(location["postal_code"]) if location.get("postal_code") is not None else None,
+        "station_name": _text(location.get("name")) or _text((location.get("operator") or {}).get("name")),
+        "street": _text(location.get("address")),
+        "city": _text(location.get("city")),
+        "postal_code": _text(location.get("postal_code")),
         "last_update": last_update,
         "open_24h": open_24h,
         "opening_times": opening_times,
@@ -255,9 +267,22 @@ class OcpiCache:
             self._status[key] = (STATUS_MAP.get(raw, "Unknown"), updated)
 
     async def _load_status(self, hass: HomeAssistant, since: datetime) -> None:
-        stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
-        data, _ = await self._get(hass, f"{OCPI_BASE_URL}status?date_from={stamp}&limit={STATUS_LIMIT}")
-        self._take_status(data)
+        """Every status changed since `since`. Measured 2026-12-18: a first
+        read needs three requests for the 10,000 charge points of the API."""
+        for _ in range(STATUS_MAX_REQUESTS):
+            stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+            data, _ = await self._get(hass, f"{OCPI_BASE_URL}status?date_from={stamp}&limit={STATUS_LIMIT}")
+            self._take_status(data)
+            if len(data) < STATUS_LIMIT:
+                return
+            newest = max((str(record.get("last_updated") or "") for record in data), default="")
+            try:
+                reached = datetime.strptime(newest[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
+            except ValueError:
+                return
+            if reached <= since:
+                return  # a full answer within one second: nothing to continue from
+            since = reached
 
     async def async_ensure_fresh(self, hass: HomeAssistant) -> None:
         """Bring locations and status up to date. Never raises."""
@@ -271,10 +296,7 @@ class OcpiCache:
                     await self._load_locations(hass)
                     self._locations_at = now
                 if self._status_synced is None:
-                    # First read: the endpoint returns at most 5000 records per
-                    # request, so the long window is completed by the last day.
                     await self._load_status(hass, datetime(2020, 1, 1, tzinfo=UTC))
-                    await self._load_status(hass, started - timedelta(hours=24))
                 elif now - self._status_at >= STATUS_MIN_INTERVAL_SECONDS:
                     await self._load_status(hass, self._status_synced - timedelta(seconds=STATUS_OVERLAP_SECONDS))
                 else:
@@ -332,8 +354,15 @@ class OcpiCache:
         return station
 
     def station_by_evse_id(self, evse_id: str) -> dict | None:
+        """The charge point with this id, under the id asked for: the API
+        lists some under another id and carries the printed one, which the
+        previous source used, as physical_reference. A favorite keeps its
+        id, and with it its entities, that way."""
         key = self._by_evse_id.get(normalize_evse_id(evse_id))
-        return self._station(key) if key is not None and self.usable() else None
+        station = self._station(key) if key is not None and self.usable() else None
+        if station is not None:
+            station["id"] = station["evse_id"] = evse_id
+        return station
 
     def stations_of_site(self, site_id: str) -> dict[str, dict]:
         """Every charge point of a site only the new API lists (ocpi:CC:PARTY:ID)."""
