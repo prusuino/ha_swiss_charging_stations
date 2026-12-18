@@ -361,6 +361,13 @@ def _address_key(street: str | None, postal_code: str | None, city: str | None) 
     return "|".join(parts)
 
 
+def lowest_price(prices) -> str | None:
+    """The price text with the lowest price per kWh; a text that names no
+    price per kWh comes last."""
+    priced = [text for text in prices if isinstance(text, str) and text]
+    return min(priced, key=lambda text: (energy_price(text) is None, energy_price(text) or 0), default=None)
+
+
 def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
     """Group EVSE-level station dicts by their physical site — many real
     charging sites have several connectors that all sit at identical GPS
@@ -435,12 +442,7 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
         # Published ad-hoc price, when the coordinator annotated one (see
         # prices.py). Prices belong to charge points and can differ within a
         # site (AC and DC): the site carries the lowest price per kWh.
-        priced = [c["price"] for c in connectors.values() if isinstance(c.get("price"), str) and c["price"]]
-        g["price"] = min(
-            priced,
-            key=lambda text: (energy_price(text) is None, energy_price(text) or 0),
-            default=None,
-        )
+        g["price"] = lowest_price(c.get("price") for c in connectors.values())
         g.setdefault("is_synthetic", False)
     return merged
 
@@ -598,12 +600,20 @@ def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
     """Sites with a free charge point and a published price per kWh, the
     cheapest first and the nearer one first among equals.
 
+    The price is the lowest among the charge points that are free: prices
+    differ within a site, and the cheapest charge point may be the one in use.
+
     Only the energy price is compared: a time fee or a fee per session is
     part of the price text, not of the order."""
     sites = []
     for location_id, site in locations.items():
-        per_kwh = energy_price(site.get("price"))
-        if per_kwh is None or not site.get("count_available"):
+        if not site.get("count_available"):
+            continue
+        price = lowest_price(
+            c.get("price") for c in (site.get("connectors") or {}).values() if c.get("status") == "Available"
+        )
+        per_kwh = energy_price(price)
+        if per_kwh is None:
             continue
         sites.append(
             {
@@ -613,7 +623,7 @@ def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
                 "street": site.get("street"),
                 "city": site.get("city"),
                 "price_kwh": per_kwh,
-                "price": site.get("price"),
+                "price": price,
                 "available": site.get("count_available"),
                 "distance_km": site.get("distance_km"),
             }
@@ -639,7 +649,7 @@ def site_of(location_id: str, connectors: dict[str, dict]) -> dict:
         "count_total": len(merged),
         "count_available": sum(g["count_available"] for g in groups.values()),
         "count_unknown": sum(g["count_unknown"] for g in groups.values()),
-        "price": next((g["price"] for g in groups.values() if g.get("price")), None),
+        "price": lowest_price(g.get("price") for g in groups.values()),
     }
 
 

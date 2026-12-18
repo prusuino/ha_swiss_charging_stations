@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.20.1 — 2026-12-18
+
+- **The cheapest station is one you can use right now.** Since prices belong to charge points, the cheapest-station sensor could name the price of a charge point that is in use, as long as another one at the site was free. It now takes the lowest price among the free charge points of each site.
+- A favorite site the new API delivers in several parts shows the lowest price per kWh among them, as the other sites do, not the first one found.
+- Card: a tile marks a price that has more parts (a time, session or parking fee) with a "+", the full price is in the header; the word for the parking fee follows the language there ("Parken", "stationnement", "sosta").
+
 ## 1.20.0 — 2026-12-18
 
 - **A price on every tile.** The charge points of a site often have different prices, typically AC and DC. Where they differ, the bundled card now shows the price per kWh on each tile and the header names the lowest ("from 0.38 CHF/kWh"). The `connectors` attribute of the site sensor carries the `price` of each charge point.

@@ -369,6 +369,10 @@ def test_charge_points_at_several_addresses_still_form_the_one_site() -> None:
     site = coordinator.site_of("S", {"E1": station("E1", None, "Available"), "E2": station("E2", "A-Strasse", "Unknown")})
     assert (site["location_id"], site["count_total"], site["count_available"], site["count_unknown"]) == ("S", 2, 1, 1)
     assert site["price"] == "0.5 CHF/kWh"
+    # Each part carries a price: the site names the lowest, not the first found.
+    parts = {"E1": {**station("E1", "A-Strasse", "Available"), "price": "0.6 CHF/kWh"},
+             "E2": {**station("E2", "B-Strasse", "Available"), "price": "0.4 CHF/kWh"}}
+    assert coordinator.site_of("S", parts)["price"] == "0.4 CHF/kWh"
 
 
 async def test_a_site_without_any_status_is_not_shown_as_occupied(

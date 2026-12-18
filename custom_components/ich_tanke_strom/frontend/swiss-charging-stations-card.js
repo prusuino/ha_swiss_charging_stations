@@ -51,12 +51,22 @@ const CABLE_WORD = { de: "Kabel", en: "cable", fr: "câble", it: "cavo" };
 // different prices.
 const FROM_WORD = { de: "ab", en: "from", fr: "dès", it: "da" };
 
+// The fee for a car that stays plugged in without charging; the price text
+// itself is the same in every language and says "parking".
+const PARKING_WORD = { de: "Parken", en: "parking", fr: "stationnement", it: "sosta" };
+
+function localPrice(text, lang) {
+  return String(text).replace(/\bparking\b/g, PARKING_WORD[lang] || PARKING_WORD.en);
+}
+
 // The part of a price text a tile has room for: the price per kWh, or the
-// first part where the tariff names none ("2 CHF/charge").
+// first part where the tariff names none ("2 CHF/charge"). A "+" says that
+// the full price has more parts (a time, session or parking fee).
 function shortPrice(text) {
   if (!text) return "";
+  const parts = String(text).split(" + ");
   const perKwh = /\d+(?:[.,]\d+)?\s*CHF\/kWh/i.exec(String(text));
-  return perKwh ? perKwh[0] : String(text).split(" + ")[0];
+  return (perKwh ? perKwh[0] : parts[0]) + (parts.length > 1 ? " +" : "");
 }
 
 /* Abbreviations stay short as long as they are unambiguous; only the two
@@ -306,7 +316,7 @@ class SwissChargingStationsCard extends HTMLElement {
     const openingHours = attrs.opening_hours || "";
     // Published ad-hoc price ("0.57 CHF/kWh"), absent for operators that
     // publish none — language-neutral source text, shown as-is.
-    let price = attrs.price || "";
+    let price = attrs.price ? localPrice(attrs.price, this._lang()) : "";
     // Prices belong to charge points. Where they differ within a site (AC
     // and DC), every tile carries its own and the header names the lowest.
     let tilePrices = false;

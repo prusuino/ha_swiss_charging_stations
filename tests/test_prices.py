@@ -125,6 +125,18 @@ def test_cheapest_sites_need_a_free_charge_point_and_a_price() -> None:
     assert cheapest_sites({}) == []
 
 
+def test_the_cheapest_price_is_one_of_a_free_charge_point() -> None:
+    def site(cheap_status: str) -> dict:
+        stations = {"A": _station("A", "S", "Zentrum", "Weg 1", status=cheap_status), "B": _station("B", "S", "Zentrum", "Weg 1")}
+        stations["A"]["price"], stations["B"]["price"] = "0.48 CHF/kWh", "0.55 CHF/kWh + 0.1 CHF/Min"
+        return group_by_location(stations)
+
+    assert [(s["price_kwh"], s["price"]) for s in cheapest_sites(site("Available"))] == [(0.48, "0.48 CHF/kWh")]
+    in_use = site("Occupied")
+    assert next(iter(in_use.values()))["price"] == "0.48 CHF/kWh"  # the site still names its lowest price
+    assert [(s["price_kwh"], s["price"], s["available"]) for s in cheapest_sites(in_use)] == [(0.55, "0.55 CHF/kWh + 0.1 CHF/Min", 1)]
+
+
 def test_site_without_a_distance_comes_last_among_equals() -> None:
     stations = _priced(_stations())
     stations["E6"]["distance_km"] = None
