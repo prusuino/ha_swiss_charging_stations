@@ -220,11 +220,11 @@ async def test_the_status_read_ends_after_its_maximum_of_requests(hass: HomeAssi
 
 
 def test_tabs_and_blanks_in_names_and_addresses_are_tidied() -> None:
-    untidy = {**location("N1", "46.948", "7.447", []), "name": "Luegetenstrasse 5\t6313\tMenzingen",
-              "address": "Luegetenstrasse 5\t", "city": "Menzingen ", "postal_code": "6313\t"}
+    untidy = {**location("N1", "46.948", "7.447", []), "name": "Beispielstrasse 5\t9999\tMusterdorf",
+              "address": "Beispielstrasse 5\t", "city": "Musterdorf ", "postal_code": "9999\t"}
     station = ocpi.station_from_ocpi(untidy, evse("u1", "CH*AAA*E1"), None, None)
     assert (station["station_name"], station["street"], station["city"], station["postal_code"]) == (
-        "Luegetenstrasse 5 6313 Menzingen", "Luegetenstrasse 5", "Menzingen", "6313")
+        "Beispielstrasse 5 9999 Musterdorf", "Beispielstrasse 5", "Musterdorf", "9999")
     nameless = {**untidy, "name": " ", "operator": {}, "postal_code": None}
     assert ocpi.station_from_ocpi(nameless, evse("u1", "CH*AAA*E1"), None, None)["station_name"] is None
 
