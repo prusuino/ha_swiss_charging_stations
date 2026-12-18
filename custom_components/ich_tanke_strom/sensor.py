@@ -368,6 +368,8 @@ class EnergyPriceSensor(CoordinatorEntity, SensorEntity):
             "per_minute": parts["per_minute"],
             "per_minute_after_minutes": parts["per_minute_after_minutes"],
             "per_session": parts["per_session"],
+            "parking_per_minute": parts["parking_per_minute"],
+            "parking_after_minutes": parts["parking_after_minutes"],
         }
 
 
@@ -657,6 +659,9 @@ class FavoriteLocationSensor(CoordinatorEntity[FavoriteLocationCoordinator], Sen
                 "plug_types": c.get("plugs"),
                 "power_kw": c.get("power_kw"),
                 "renewable": c.get("renewable_energy"),
+                # The charge point's own ad-hoc price: AC and DC often differ
+                # within a site. The card shows it on the tiles then.
+                "price": c.get("price"),
             }
             # Sorted by EvseID so the card's tile order/numbering matches the
             # per-connector sensors ("Charge Point n"), which are numbered by

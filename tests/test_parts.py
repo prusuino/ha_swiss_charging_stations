@@ -166,12 +166,29 @@ def test_a_net_tariff_is_shown_as_a_driver_pays_it() -> None:
     after_an_hour = tariff("T", [element(ENERGY=0.6383), element({"min_duration": 3600}, TIME=27.75208)])
     text = tariff_text(after_an_hour, NOON)
     assert text == "0.69 CHF/kWh + 0.50 CHF/Min (> 1h)"
-    assert price_parts(text) == {"per_kwh": 0.69, "per_minute": 0.5, "per_minute_after_minutes": 60, "per_session": None}
+    assert price_parts(text) == {"per_kwh": 0.69, "per_minute": 0.5, "per_minute_after_minutes": 60, "per_session": None,
+                                 "parking_per_minute": None, "parking_after_minutes": None}
     # A free first period, then the fee; and a fee per session.
     free_first = tariff("T", [element({"max_duration": 2700}, TIME=0), element(TIME=5.55042, ENERGY=0.4625, FLAT=0.925069)])
     assert tariff_text(free_first, NOON) == "0.50 CHF/kWh + 0.10 CHF/Min (> 45 min) + 1 CHF/charge"
-    # Parking fees are not part of the price text.
-    assert tariff_text(tariff("T", [element(ENERGY=0.555042, PARKING_TIME=11.1)]), NOON) == "0.60 CHF/kWh"
+
+
+def test_a_parking_fee_is_shown_per_minute_and_marked() -> None:
+    assert tariff_text(tariff("T", [element(ENERGY=0.555042, PARKING_TIME=11.1)]), NOON) == "0.60 CHF/kWh + parking 0.20 CHF/Min"
+    # It starts later: by its own restriction, or after a free first period.
+    later = tariff("T", [element(ENERGY=0.555042), element({"min_duration": 1800}, PARKING_TIME=4.625)])
+    text = tariff_text(later, NOON)
+    assert text == "0.60 CHF/kWh + parking 0.08 CHF/Min (> 30 min)"
+    assert (price_parts(text)["parking_per_minute"], price_parts(text)["parking_after_minutes"]) == (0.08, 30)
+    assert price_parts(text)["per_minute"] is None  # not mistaken for the fee while charging
+    free_first = tariff("T", [element({"max_duration": 3600}, PARKING_TIME=0), element(ENERGY=0.555042, PARKING_TIME=5.55042)])
+    assert tariff_text(free_first, NOON) == "0.60 CHF/kWh + parking 0.10 CHF/Min (> 1h)"
+    # Both fees side by side; a parking fee of nothing or on its own gives no extra text.
+    both = tariff("T", [element(ENERGY=0.6383, TIME=27.75208, PARKING_TIME=13.87604)])
+    assert price_parts(tariff_text(both, NOON)) == {"per_kwh": 0.69, "per_minute": 0.5, "per_minute_after_minutes": None,
+                                                    "per_session": None, "parking_per_minute": 0.25, "parking_after_minutes": None}
+    assert tariff_text(tariff("T", [element(ENERGY=0.555042, PARKING_TIME=0.1)]), NOON) == "0.60 CHF/kWh"
+    assert tariff_text(tariff("T", [element(PARKING_TIME=11.1)]), NOON) is None
 
 
 def test_how_operators_declare_vat() -> None:

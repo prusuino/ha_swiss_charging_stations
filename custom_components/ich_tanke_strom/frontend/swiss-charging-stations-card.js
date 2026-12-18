@@ -47,6 +47,17 @@ const SITE_STATUS_WORDS = {
 
 const TYPE_WORD = { de: "Typ", en: "Type", fr: "Type", it: "Tipo" };
 const CABLE_WORD = { de: "Kabel", en: "cable", fr: "câble", it: "cavo" };
+// "from 0.38 CHF/kWh" in the header where the charge points of a site have
+// different prices.
+const FROM_WORD = { de: "ab", en: "from", fr: "dès", it: "da" };
+
+// The part of a price text a tile has room for: the price per kWh, or the
+// first part where the tariff names none ("2 CHF/charge").
+function shortPrice(text) {
+  if (!text) return "";
+  const perKwh = /\d+(?:[.,]\d+)?\s*CHF\/kWh/i.exec(String(text));
+  return perKwh ? perKwh[0] : String(text).split(" + ")[0];
+}
 
 /* Abbreviations stay short as long as they are unambiguous; only the two
  * Type-2 variants (socket vs. attached cable) need the distinction. */
@@ -295,7 +306,10 @@ class SwissChargingStationsCard extends HTMLElement {
     const openingHours = attrs.opening_hours || "";
     // Published ad-hoc price ("0.57 CHF/kWh"), absent for operators that
     // publish none — language-neutral source text, shown as-is.
-    const price = attrs.price || "";
+    let price = attrs.price || "";
+    // Prices belong to charge points. Where they differ within a site (AC
+    // and DC), every tile carries its own and the header names the lowest.
+    let tilePrices = false;
 
     // When the site is closed (outside opening hours) the operator may keep
     // reporting connectors as Available — technically correct, but you can't
@@ -353,13 +367,18 @@ class SwissChargingStationsCard extends HTMLElement {
         badge = `${available}/${total} ${word}`;
         badgeClass = available > 0 ? "ok" : "busy";
       }
+      tilePrices = new Set(shown.map(({ c }) => c.price || "")).size > 1;
+      if (tilePrices && price) {
+        price = `${FROM_WORD[this._lang()] || FROM_WORD.en} ${price}`;
+      }
       boxes = shown.map(({ c, num }) =>
         this._box(
           siteClosed ? "Closed" : c.status_raw,
           siteClosed ? closedWord : c.status,
           c.power_kw,
           shortPlugs(c.plug_types, this._lang()),
-          num
+          num,
+          tilePrices ? shortPrice(c.price) : ""
         )
       );
     } else {
@@ -442,6 +461,7 @@ class SwissChargingStationsCard extends HTMLElement {
         .box .plug { font-size: 0.95em; font-weight: 600; }
         .box .power { font-size: 1.1em; font-weight: 600; }
         .box .status { font-size: 0.85em; font-weight: 500; }
+        .box .price { font-size: 0.8em; font-weight: 500; opacity: 0.95; }
       </style>
       <ha-card>
         <div class="wrap">
@@ -473,7 +493,7 @@ class SwissChargingStationsCard extends HTMLElement {
     });
   }
 
-  _box(statusRaw, statusText, powerKw, plugShort, num) {
+  _box(statusRaw, statusText, powerKw, plugShort, num, priceShort = "") {
     const color = Object.prototype.hasOwnProperty.call(STATUS_COLORS, statusRaw) ? STATUS_COLORS[statusRaw] : UNKNOWN_COLOR;
     const power = powerKw ? `${Number(powerKw)} kW` : "";
     return `<div class="box" style="background:${color};">
@@ -481,6 +501,7 @@ class SwissChargingStationsCard extends HTMLElement {
       ${plugShort ? `<div class="plug">${this._escape(plugShort)}</div>` : ""}
       ${power ? `<div class="power">${this._escape(power)}</div>` : ""}
       <div class="status">${this._escape(statusText || "?")}</div>
+      ${priceShort ? `<div class="price">${this._escape(priceShort)}</div>` : ""}
     </div>`;
   }
 

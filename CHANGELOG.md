@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.20.0 — 2026-12-18
+
+- **A price on every tile.** The charge points of a site often have different prices, typically AC and DC. Where they differ, the bundled card now shows the price per kWh on each tile and the header names the lowest ("from 0.38 CHF/kWh"). The `connectors` attribute of the site sensor carries the `price` of each charge point.
+- **Parking fees are shown.** Some operators charge a fee while the car is plugged in without charging. It is now part of the price text, per minute and marked as such ("0.60 CHF/kWh + parking 0.08 CHF/Min (> 30 min)"), and the price-per-kWh sensors carry it as the attributes `parking_per_minute` and `parking_after_minutes`.
+
 ## 1.19.0 — 2026-12-18
 
 - **Prices are back.** With the platform switch of ich-tanke-strom.ch the price file the integration read lost its prices, so every price sensor and the cheapest-station sensor had no value. The prices now come from the ad-hoc tariffs the operators deliver to the registry's new API. Only tariffs marked as ad-hoc (direct payment) are taken, the ones ich-tanke-strom.ch itself shows; about a fifth of the charge points have one.

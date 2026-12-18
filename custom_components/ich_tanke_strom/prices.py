@@ -19,10 +19,11 @@ pays:
   which it is charged where the tariff has a free period first;
 - a tariff can change over the day or the week: the price valid right now
   is shown;
-- parking fees for a car that is no longer charging are not part of the
-  price text.
+- a parking fee, charged while the car is plugged in without charging, is
+  also priced per hour and is shown per minute, marked as such.
 
-The result is a short text such as "0.48 CHF/kWh + 0.50 CHF/Min (> 1h)",
+The result is a short text such as
+"0.48 CHF/kWh + 0.50 CHF/Min (> 1h) + parking 0.10 CHF/Min (> 30 min)",
 which price_parts() reads back into numbers.
 
 One cache shared by every config entry reads the tariffs at most every
@@ -62,7 +63,10 @@ _DATA_KEY = f"{DOMAIN}_price_cache"
 
 _NUMBER = r"(\d+(?:[.,]\d+)?)"
 _PER_KWH = re.compile(_NUMBER + r"\s*CHF/kWh", re.I)
-_PER_MINUTE = re.compile(_NUMBER + r"\s*CHF/Min(?:\s*\(>\s*" + _NUMBER + r"\s*(h|min)\))?", re.I)
+_AFTER = r"(?:\s*\(>\s*" + _NUMBER + r"\s*(h|min)\))?"
+# The fee while charging; not the one marked as a parking fee.
+_PER_MINUTE = re.compile(r"(?<!parking )(?<![\d.,])" + _NUMBER + r"\s*CHF/Min" + _AFTER, re.I)
+_PARKING = re.compile(r"parking\s+" + _NUMBER + r"\s*CHF/Min" + _AFTER, re.I)
 _PER_SESSION = re.compile(_NUMBER + r"\s*CHF/charge", re.I)
 
 
@@ -70,25 +74,33 @@ def _number(text: str) -> float:
     return float(text.replace(",", "."))
 
 
+def _after_minutes(match: re.Match | None) -> int | None:
+    if not match or not match.group(2):
+        return None
+    return round(_number(match.group(2)) * (60 if match.group(3).lower() == "h" else 1))
+
+
 def price_parts(text: str | None) -> dict[str, float | int | None]:
     """The numbers in a published price text such as
-    "0.69 CHF/kWh + 0.25 CHF/Min (> 1h) + 1 CHF/charge".
+    "0.69 CHF/kWh + 0.25 CHF/Min (> 1h) + 1 CHF/charge + parking 0.10 CHF/Min (> 30 min)".
 
-    per_kwh: the energy price; per_minute: the time fee, charged from
-    per_minute_after_minutes on (None = from the start); per_session: the fee
-    per charging session. A part the text does not name is None."""
+    per_kwh: the energy price; per_minute: the time fee while charging,
+    charged from per_minute_after_minutes on (None = from the start);
+    per_session: the fee per charging session; parking_per_minute: the fee
+    while the car is plugged in without charging, from
+    parking_after_minutes on. A part the text does not name is None."""
     text = text or ""
     energy = _PER_KWH.search(text)
     minute = _PER_MINUTE.search(text)
     session = _PER_SESSION.search(text)
-    after = None
-    if minute and minute.group(2):
-        after = round(_number(minute.group(2)) * (60 if minute.group(3).lower() == "h" else 1))
+    parking = _PARKING.search(text)
     return {
         "per_kwh": _number(energy.group(1)) if energy else None,
         "per_minute": _number(minute.group(1)) if minute else None,
-        "per_minute_after_minutes": after,
+        "per_minute_after_minutes": _after_minutes(minute),
         "per_session": _number(session.group(1)) if session else None,
+        "parking_per_minute": _number(parking.group(1)) if parking else None,
+        "parking_after_minutes": _after_minutes(parking),
     }
 
 
@@ -133,10 +145,19 @@ def _from_start(restrictions: dict | None) -> bool:
     return not (_number_or_none(r.get("min_duration")) or 0) > 0 and not (_number_or_none(r.get("min_kwh")) or 0) > 1
 
 
+def _after_text(seconds: float) -> str:
+    """" (> 1h)" / " (> 45 min)" for a fee that starts later, else nothing."""
+    minutes = round(seconds / 60)
+    if minutes <= 0:
+        return ""
+    return f" (> {minutes // 60}h)" if minutes % 60 == 0 else f" (> {minutes} min)"
+
+
 def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
     """The price of an ad-hoc tariff as a driver pays it right now, e.g.
-    "0.48 CHF/kWh + 0.50 CHF/Min (> 1h) + 1 CHF/charge". None when the
-    tariff is not in Swiss francs, not valid now or names no amount."""
+    "0.48 CHF/kWh + 0.50 CHF/Min (> 1h) + 1 CHF/charge + parking 0.10 CHF/Min".
+    None when the tariff is not in Swiss francs, not valid now or names no
+    amount for charging."""
     now = (now or datetime.now(_ZONE)).astimezone(_ZONE)
     if tariff.get("currency") != CURRENCY:
         return None
@@ -146,8 +167,8 @@ def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
     if tariff.get("end_date_time") and stamp >= str(tariff["end_date_time"]):
         return None
     declared = tariff.get("tax_included")
-    energy = minute = session = None
-    after_seconds = free_seconds = 0.0
+    energy = minute = session = parking = None
+    after_seconds = free_seconds = parking_after = parking_free = 0.0
     for element in tariff.get("elements") or []:
         if not isinstance(element, dict):
             continue
@@ -175,6 +196,12 @@ def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
                 else:
                     # A free first period: the fee of a later element starts after it.
                     free_seconds = _number_or_none(restrictions.get("max_duration")) or free_seconds
+            elif kind == "PARKING_TIME" and parking is None:
+                if price > 0:
+                    parking = price / 60  # priced per hour as well
+                    parking_after = _number_or_none(restrictions.get("min_duration")) or parking_free
+                else:
+                    parking_free = _number_or_none(restrictions.get("max_duration")) or parking_free
     if minute is not None and round(minute, 2) <= 0:
         minute = None
     if not ((energy or 0) > 0 or minute or session):
@@ -183,13 +210,11 @@ def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
     if energy is not None:
         parts.append(f"{energy:.2f} CHF/kWh")
     if minute:
-        text = f"{minute:.2f} CHF/Min"
-        minutes = round(after_seconds / 60)
-        if minutes > 0:
-            text += f" (> {minutes // 60}h)" if minutes % 60 == 0 else f" (> {minutes} min)"
-        parts.append(text)
+        parts.append(f"{minute:.2f} CHF/Min" + _after_text(after_seconds))
     if session:
         parts.append(f"{round(session, 2):g} CHF/charge")
+    if parking is not None and round(parking, 2) > 0:
+        parts.append(f"parking {parking:.2f} CHF/Min" + _after_text(parking_after))
     return " + ".join(parts)
 
 

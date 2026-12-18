@@ -36,26 +36,30 @@ CCS = "CCS Combo 2 Plug (Cable Attached)"
 
 
 @pytest.mark.parametrize(
-    ("text", "per_kwh", "per_minute", "after", "per_session"),
+    ("text", "per_kwh", "per_minute", "after", "per_session", "parking", "parking_after"),
     [
-        ("0.57 CHF/kWh", 0.57, None, None, None),
-        ("0.69 CHF/kWh + 0.25 CHF/Min (> 1h)", 0.69, 0.25, 60, None),
-        ("0.6 CHF/kWh + 0.02 CHF/Min (> 2 min)", 0.6, 0.02, 2, None),
-        ("0.45 CHF/kWh + 0.05 CHF/Min", 0.45, 0.05, None, None),
-        ("0.5 CHF/kWh + 1.5 CHF/charge", 0.5, None, None, 1.5),
-        ("0.4 CHF/kWh + 0.1 CHF/Min + 2 CHF/charge", 0.4, 0.1, None, 2.0),
-        ("6 CHF/Min (> 1h)", None, 6.0, 60, None),  # billed by time only: no price per kWh
-        ("0,55 CHF/kWh", 0.55, None, None, None),
-        ("Bitte beim Anbieter nachfragen", None, None, None, None),
-        (None, None, None, None, None),
+        ("0.57 CHF/kWh", 0.57, None, None, None, None, None),
+        ("0.69 CHF/kWh + 0.25 CHF/Min (> 1h)", 0.69, 0.25, 60, None, None, None),
+        ("0.6 CHF/kWh + 0.02 CHF/Min (> 2 min)", 0.6, 0.02, 2, None, None, None),
+        ("0.45 CHF/kWh + 0.05 CHF/Min", 0.45, 0.05, None, None, None, None),
+        ("0.5 CHF/kWh + 1.5 CHF/charge", 0.5, None, None, 1.5, None, None),
+        ("0.4 CHF/kWh + 0.1 CHF/Min + 2 CHF/charge", 0.4, 0.1, None, 2.0, None, None),
+        ("6 CHF/Min (> 1h)", None, 6.0, 60, None, None, None),  # billed by time only: no price per kWh
+        ("0,55 CHF/kWh", 0.55, None, None, None, None, None),
+        ("0.6 CHF/kWh + parking 0.08 CHF/Min (> 30 min)", 0.6, None, None, None, 0.08, 30),
+        ("0.69 CHF/kWh + 0.50 CHF/Min (> 1h) + parking 0.25 CHF/Min", 0.69, 0.5, 60, None, 0.25, None),
+        ("Bitte beim Anbieter nachfragen", None, None, None, None, None, None),
+        (None, None, None, None, None, None, None),
     ],
 )
-def test_parts_of_a_price_text(text, per_kwh, per_minute, after, per_session) -> None:
+def test_parts_of_a_price_text(text, per_kwh, per_minute, after, per_session, parking, parking_after) -> None:
     assert price_parts(text) == {
         "per_kwh": per_kwh,
         "per_minute": per_minute,
         "per_minute_after_minutes": after,
         "per_session": per_session,
+        "parking_per_minute": parking,
+        "parking_after_minutes": parking_after,
     }
     assert energy_price(text) == per_kwh
 
@@ -219,3 +223,7 @@ async def test_favorite_site_price_per_kwh(hass: HomeAssistant, enable_custom_in
     number = _state(hass, entry, "price_kwh")
     assert number.entity_id.startswith("sensor.charging_station_favorite_location_") and number.entity_id.endswith("_price_kwh")
     assert (number.state, number.attributes["per_session"], number.attributes["per_minute"]) == ("0.5", 1.5, None)
+    assert (number.attributes["parking_per_minute"], number.attributes["parking_after_minutes"]) == (None, None)
+    # Every charge point of the site carries its own price, for the tiles of the card.
+    summary = next(s for s in hass.states.async_all("sensor") if isinstance(s.attributes.get("connectors"), list))
+    assert {c["price"] for c in summary.attributes["connectors"]} == {"0.5 CHF/kWh + 1.5 CHF/charge"}
