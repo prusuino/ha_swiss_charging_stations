@@ -9,6 +9,7 @@ On 18 December 2026 the previous platform behind ich-tanke-strom.ch stopped deli
 - **Unknown is no longer shown as occupied.** A map marker of a site where no charge point reports a status says "Unknown" instead of "0/14 available". New attributes count the charge points without a status: `count_unknown` on map markers and favorite sites, `unknown_after_filter` on the radius sensor.
 - An OICP file without charge points counts as not read, the files are then left alone for 30 minutes like the GeoServer, and a status that could not be renewed for 15 minutes is no longer shown. Should the previous sources return, they are used again without a restart.
 - Names and addresses from the new API are shown without the tabs and trailing blanks some operators deliver.
+- README: the number of charge points, the troubleshooting chapter and the notes follow the new platform.
 - **Known limitation: prices.** The price file on data.geo.admin.ch changed its format with the switch, so price sensors and the cheapest-station sensor currently have no value. This needs a release of its own.
 
 ## 1.18.1 — 2026-12-15

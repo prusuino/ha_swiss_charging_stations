@@ -16,7 +16,7 @@ A Home Assistant custom integration that shows real-time availability of public 
 
 ## Highlights
 
-- **Live status of about 19,000 charging points**: from ich-tanke-strom.ch, refreshed every 5 minutes
+- **Live status of public charging points all over Switzerland**: from ich-tanke-strom.ch, refreshed every 5 minutes
 - **Radius overview**: map markers and an available count around any location
 - **Favorite station or site**: your regular charger, with a sensor for every connector
 - **Live filters**: minimum power, plug type, status and operator as entities on the dashboard
@@ -33,7 +33,7 @@ No account or key is needed. Setup starts from your Home Assistant location, a f
 
 ## Background
 
-ich-tanke-strom.ch operates a public WFS/GeoServer API covering roughly **19,000 charging points** across Switzerland, with live status (available / occupied / out of service) for each one — no authentication required. This integration offers two independent ways to use that data, chosen when you add the integration:
+ich-tanke-strom.ch, the charging-station registry of the Swiss Federal Office of Energy, publishes the public charging points across Switzerland as open data, with live status (available / occupied / out of service) for each one — no authentication required. Since the registry moved to a new platform on 18 December 2026, about 10,000 of the former 19,000 charge points are listed; operators are being connected one by one (see [Data source & license](https://github.com/prusuino/ha_swiss_charging_stations#data-source--license)). This integration offers two independent ways to use that data, chosen when you add the integration:
 
 - **Radius overview** — every station within a configurable radius around a location, each as a `geo_location` entity so they show up automatically on any Map card, plus live-adjustable filters.
 - **Favorite station** — pin exactly one specific charge point you care about (e.g. your regular charger), independent of any location or radius. Repeatable — add the integration again for another favorite.
@@ -333,12 +333,14 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 - **The card is not in the card picker, or the strategy is not offered under + Add dashboard.** The card file is not registered as a dashboard resource, or the page was not reloaded since. See [Adding the card as a resource](https://github.com/prusuino/ha_swiss_charging_stations#adding-the-card-as-a-resource).
 - **A card or template that names a `geo_location.…` entity finds nothing.** The entity ids of the map markers follow the language of the instance. Address the markers by their `source` attribute instead (see [Addressing the map markers](https://github.com/prusuino/ha_swiss_charging_stations#addressing-the-map-markers)).
 - **Not every station in my radius has a marker.** The markers follow the filters, and at most the 500 nearest sites get one; the availability count covers the full filtered set (see [Radius overview](https://github.com/prusuino/ha_swiss_charging_stations#radius-overview)).
+- **No price sensor has a value.** The price file changed its format on 18 December 2026; until a coming release reads the new format, the price sensors and the cheapest-station sensor have no value.
 - **The price says "Not published" and the price per kWh is unknown.** The operator publishes no ad-hoc price; only roughly a quarter of all Swiss sites have one (see [Data source & license](https://github.com/prusuino/ha_swiss_charging_stations#data-source--license)).
 - **The cheapest-station sensor is unknown.** No site within the radius that has a free charge point right now and passes the minimum-power, plug-type and operator filters publishes a price.
 - **A sensor I expect is missing.** The sensors per plug type of a radius overview are chosen in the entry's **Configure** dialog (see [Radius overview](https://github.com/prusuino/ha_swiss_charging_stations#radius-overview)). The operator and EvseID sensors of the single connectors of a favorite site are created disabled; enable them on the device page (see [Favorite site](https://github.com/prusuino/ha_swiss_charging_stations#favorite-site)).
 - **The integration's triggers or conditions are not in the automation editor.** The triggers need Home Assistant 2026.10 or newer, the conditions 2026.11 or newer (see [Triggers and conditions](https://github.com/prusuino/ha_swiss_charging_stations#triggers-and-conditions-in-the-automation-editor)).
 - **Everything is "unavailable".** The data source cannot be reached; the sensors and map markers do not show stale data. They recover on their own, and after three failed refreshes in a row a notice appears under **Settings → Repairs** (see [Notes](https://github.com/prusuino/ha_swiss_charging_stations#notes)).
 - **One favorite stays "unavailable" and a repair notice says it is no longer listed.** The charge point or site was removed or renumbered at the source. Pick another one with **Reconfigure** in the entry's menu (see [Setup](https://github.com/prusuino/ha_swiss_charging_stations#setup)), or delete the entry.
+- **A favorite stays "unavailable" and a repair notice says it is not listed by the new platform.** The previous data sources deliver nothing at the moment, and the operator of this charge point or site is not connected to the new platform yet. Nothing needs to be changed: the favorite comes back on its own once it is listed. If its operator stays away, pick another one with **Reconfigure**.
 - **Something else.** Switch on debug logging on the integration's page (**Enable debug logging**), reproduce the problem, switch it off again and attach the log and the entry's **Download diagnostics** file (coordinates are redacted, see [Notes](https://github.com/prusuino/ha_swiss_charging_stations#notes)) to an [issue](https://github.com/prusuino/ha_swiss_charging_stations/issues).
 
 ## Quality scale
@@ -347,7 +349,7 @@ The integration declares **Gold** on the [Home Assistant integration quality sca
 
 ## Notes
 
-- **Repairs.** When the ich-tanke-strom.ch service has not answered for three refreshes in a row, or when a favorite charge point or site is no longer in its data, a notice appears under **Settings → Repairs** that says what happened and what to do; it disappears on its own once the data is back.
+- **Repairs.** When the ich-tanke-strom.ch service has not answered for three refreshes in a row, or when a favorite charge point or site is no longer in its data or not listed by the new platform yet, a notice appears under **Settings → Repairs** that says what happened and what to do; it disappears on its own once the data is back.
 - Only relevant for locations in or near Switzerland.
 - Data quality/freshness varies by charging network operator — some feeds update within minutes, others less frequently. This reflects the operators' own reporting, not a limitation of this integration.
 - This integration is unofficial and not affiliated with, endorsed by, or supported by the BFE, EnergieSchweiz, swisstopo, or ich-tanke-strom.ch. It only reads their published Open Data.
