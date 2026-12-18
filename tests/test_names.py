@@ -310,9 +310,10 @@ async def test_failed_refreshes_carry_a_translation(hass: HomeAssistant, enable_
 def test_every_language_has_the_messages_and_names(name) -> None:
     texts = json.loads((COMPONENT / name).read_text(encoding="utf-8"))
     messages = {key: value["message"] for key, value in texts["exceptions"].items()}
-    assert set(messages) == {"unreachable", "favorite_missing", "site_missing"}
+    assert set(messages) == {"unreachable", "favorite_missing", "site_missing", "favorite_not_in_api"}
     assert "{error}" in messages["unreachable"]
     assert "{station}" in messages["favorite_missing"] and "{station}" in messages["site_missing"]
+    assert "{station}" in messages["favorite_not_in_api"]
     names = texts["entity"]
     assert "{site}" in names["geo_location"]["site"]["name"]
     assert all("{plug}" in names["sensor"][key]["name"] for key in ("free_plug", "available_plug"))

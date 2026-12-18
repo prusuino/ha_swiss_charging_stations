@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.18.2 — 2026-12-18
+
+On 18 December 2026 the previous platform behind ich-tanke-strom.ch stopped delivering: the GeoServer's name no longer resolves, and the two OICP files on data.geo.admin.ch are published without a single charge point. Only the new API of the Swiss Federal Office of Energy is left, which lists about 10,000 of the former 19,000 charge points so far. This release makes the integration run on that API alone ([#2](https://github.com/prusuino/ha_swiss_charging_stations/issues/2)).
+
+- **Favorites stay.** Since the switch every favorite was reported as "no longer listed" and became unavailable. A favorite charge point is now found on the new API by its EvseID, also where the API lists the hardware under another id. A favorite site is found by the charge points it had, which Home Assistant still knows from their sensors; entity ids and history are kept. A favorite the new API does not list (yet) gets a notice of its own that says so, instead of "no longer listed".
+- **Far fewer charge points with an unknown status.** The first status read of the new API stopped at 5,000 records, the limit of one answer, and missed about a quarter of the charge points. It is now continued until every status is read: measured on the day of the switch, 9,681 of 10,204 charge points have a live status.
+- **Unknown is no longer shown as occupied.** A map marker of a site where no charge point reports a status says "Unknown" instead of "0/14 available". New attributes count the charge points without a status: `count_unknown` on map markers and favorite sites, `unknown_after_filter` on the radius sensor.
+- An OICP file without charge points counts as not read, the files are then left alone for 30 minutes like the GeoServer, and a status that could not be renewed for 15 minutes is no longer shown. Should the previous sources return, they are used again without a restart.
+- Names and addresses from the new API are shown without the tabs and trailing blanks some operators deliver.
+- **Known limitation: prices.** The price file on data.geo.admin.ch changed its format with the switch, so price sensors and the cheapest-station sensor currently have no value. This needs a release of its own.
+
 ## 1.18.1 — 2026-12-15
 
 - **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.

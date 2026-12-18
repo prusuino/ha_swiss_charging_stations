@@ -19,6 +19,12 @@ WFS_RETRY_MINUTES before it is tried again. One cache is shared by every
 config entry. The records are turned into the same feature shape the WFS
 delivers, so the rest of the integration does not notice the difference;
 only `PaymentOptions` and `lastUpdate` are missing in the files.
+
+Since 18 December 2026 neither delivers: the server's name no longer
+resolves and both files are published without a single charge point. A file
+without charge points therefore counts as not read. With nothing to read,
+the coordinators go on with the new API alone (ocpi.py), and both the server
+and the files are tried again every WFS_RETRY_MINUTES in case they return.
 """
 from __future__ import annotations
 
@@ -50,6 +56,12 @@ FETCH_TIMEOUT_SECONDS = 90
 # After a WFS failure the next refreshes go straight to the files for this
 # long: a server that hangs would otherwise cost every refresh its timeout.
 WFS_RETRY_MINUTES = 30
+# A status read longer ago than this is no longer shown: the charge points
+# are then listed with an unknown status instead of one that may have changed.
+STATUS_STALE_AFTER_SECONDS = 900
+# Charge points read earlier are kept this long while the data file cannot
+# be read; after that they are dropped rather than listed indefinitely.
+DATA_KEEP_HOURS = 48
 
 _DATA_KEY = f"{DOMAIN}_oicp_cache"
 
@@ -173,7 +185,10 @@ class OicpCache:
         self._status_at = 0.0
         self._lock = asyncio.Lock()
         self._wfs_failed_at = 0.0
+        self._files_failed_at = 0.0
         self.in_use = False
+        # False while neither the WFS nor the files deliver charge points.
+        self.delivering = True
 
     # -- WFS state ---------------------------------------------------------
     def wfs_usable(self) -> bool:
@@ -197,6 +212,24 @@ class OicpCache:
             _LOGGER.info("ich-tanke-strom.ch GeoServer answers again; using it as the source again")
         self._wfs_failed_at = 0.0
         self.in_use = False
+        self.delivering = True
+
+    def files_failed(self, err: BaseException) -> None:
+        """Neither the WFS nor the files deliver."""
+        if self.delivering:
+            _LOGGER.warning(
+                "The OICP files on data.geo.admin.ch deliver no charge points either (%s); the stations "
+                "are read from the new ich-tanke-strom.ch API alone, which does not list every charge "
+                "point yet. The previous sources are tried again every %d minutes",
+                err,
+                WFS_RETRY_MINUTES,
+            )
+        self.delivering = False
+
+    def files_ok(self) -> None:
+        if not self.delivering:
+            _LOGGER.info("The OICP files on data.geo.admin.ch deliver charge points again")
+        self.delivering = True
 
     # -- files -------------------------------------------------------------
     async def _fetch(self, hass: HomeAssistant, url: str) -> dict:
@@ -207,28 +240,42 @@ class OicpCache:
         return await hass.async_add_executor_job(json.loads, body)
 
     async def async_ensure_fresh(self, hass: HomeAssistant) -> None:
-        """Load the files that are older than their maximum age. A failed
-        read keeps what was loaded before; with nothing loaded it raises."""
+        """Load the files that are older than their maximum age. A file
+        without charge points counts as not read. A failed read of the data
+        file keeps what was loaded before, for DATA_KEEP_HOURS; with nothing
+        loaded it raises, and the file is left alone for WFS_RETRY_MINUTES.
+        A failed read of the status file never raises: the charge points
+        are then listed with an unknown status."""
         async with self._lock:
             now = time.monotonic()
+            if not self._records and self._files_failed_at and now - self._files_failed_at < WFS_RETRY_MINUTES * 60:
+                raise ValueError("no charge points in the data file")
             if not self._records or now - self._data_at >= DATA_MAX_AGE_HOURS * 3600:
                 try:
                     payload = await self._fetch(hass, OICP_DATA_URL)
-                    self._records = await hass.async_add_executor_job(parse_data, payload)
+                    records = await hass.async_add_executor_job(parse_data, payload)
+                    if not records:
+                        raise ValueError("no charge points in the data file")
+                    self._records = records
                     self._data_at = now
+                    self._files_failed_at = 0.0
                 except Exception:
+                    if self._records and now - self._data_at >= DATA_KEEP_HOURS * 3600:
+                        self._records = {}
                     if not self._records:
+                        self._files_failed_at = now
                         raise
                     _LOGGER.debug("OICP data file not read, keeping the previous one", exc_info=True)
             if not self._statuses or now - self._status_at >= STATUS_MAX_AGE_SECONDS:
                 try:
                     payload = await self._fetch(hass, OICP_STATUS_URL)
-                    self._statuses = await hass.async_add_executor_job(parse_status, payload)
+                    statuses = await hass.async_add_executor_job(parse_status, payload)
+                    if not statuses:
+                        raise ValueError("no charge points in the status file")
+                    self._statuses = statuses
                     self._status_at = now
                 except Exception:
-                    if not self._statuses:
-                        raise
-                    _LOGGER.debug("OICP status file not read, keeping the previous one", exc_info=True)
+                    _LOGGER.debug("OICP status file not read", exc_info=True)
 
     # -- queries -----------------------------------------------------------
     def _feature(self, evse_id: str) -> dict | None:
@@ -236,7 +283,8 @@ class OicpCache:
         if found is None:
             return None
         record, operator_id = found
-        return to_feature(record, operator_id, self._statuses.get(evse_id))
+        fresh = time.monotonic() - self._status_at < STATUS_STALE_AFTER_SECONDS
+        return to_feature(record, operator_id, self._statuses.get(evse_id) if fresh else None)
 
     def features_in_area(self, lat: float, lon: float, radius_km: float) -> list[dict]:
         """Every charge point in the box around the point; the caller
