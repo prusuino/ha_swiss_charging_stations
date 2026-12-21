@@ -193,7 +193,7 @@ The header shows the site name, its address, the weekly opening hours with conse
 
 Each badge can be hidden individually via the visual editor (`hidden_badges` in YAML).
 
-Below the header the card draws one bar per hour of the last 24 hours, as high as the share of charge points that were free in that hour (red where none was), so you see when the site is usually busy. A charge point that is occupied or out of service says since when ("for 25 min"); both come from Home Assistant's own history, so they survive a restart. A tap on the address opens the way there in a maps app.
+Below the header the card draws one bar per hour of the last 24 hours, as high as the share of charge points that were free in that hour (red where none was), with the hours of the clock named below and the present on the right, so you see when the site is usually busy. A charge point that is occupied or out of service says since when ("for 25 min"); both come from Home Assistant's own history, so they survive a restart. A tap on the address opens the way there in a maps app.
 
 | Option | Default | Effect |
 |---|---|---|

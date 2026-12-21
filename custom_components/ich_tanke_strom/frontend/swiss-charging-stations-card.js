@@ -68,6 +68,15 @@ const PARKING_WORD = { de: "Parken", en: "parking", fr: "stationnement", it: "so
 const SINCE_WORD = { de: "seit", en: "for", fr: "depuis", it: "da" };
 const OVER_WORD = { de: "über", en: "over", fr: "plus de", it: "oltre" };
 
+// Above the bars: what they show, and that the present is on the right.
+const TREND_WORD = {
+  de: "Frei in den letzten 24 Stunden, je Stunde",
+  en: "Free in the last 24 hours, by the hour",
+  fr: "Libre ces dernières 24 heures, par heure",
+  it: "Liberi nelle ultime 24 ore, per ora",
+};
+const NOW_WORD = { de: "jetzt", en: "now", fr: "maintenant", it: "adesso" };
+
 const HISTORY_HOURS = 24;
 // The history is read again after this time; in between the card works
 // with what it has.
@@ -147,7 +156,7 @@ function sinceFromRows(rows) {
  * hour between `start` and `end` (seconds). An hour without any value is
  * null. A value holds until the next row. */
 function hourlyMeans(rows, start, end) {
-  const hours = Math.round((end - start) / 3600);
+  const hours = Math.ceil((end - start) / 3600);
   const sums = new Array(hours).fill(0);
   const weights = new Array(hours).fill(0);
   for (let i = 0; i < rows.length; i += 1) {
@@ -533,18 +542,31 @@ class SwissChargingStationsCard extends HTMLElement {
       const raw = row.a && row.a.status_raw;
       return { t: row.t, v: raw === "Available" ? 1 : SINCE_STATUSES.includes(raw) ? 0 : null };
     });
-    const means = hourlyMeans(rows, history.start, history.end);
+    // Bars are hours of the clock: the last one is the hour that is running,
+    // the first one the same hour yesterday plus one.
+    const running = new Date(history.end * 1000);
+    running.setMinutes(0, 0, 0);
+    const first = running.getTime() / 1000 - (HISTORY_HOURS - 1) * 3600;
+    const means = hourlyMeans(rows, first, history.end);
     if (means.filter((mean) => mean !== null).length < 2 || !(total > 0)) return "";
-    const bars = means.map((mean, hour) => {
-      const from = new Date((history.start + hour * 3600) * 1000);
-      const label = `${String(from.getHours()).padStart(2, "0")}:${String(from.getMinutes()).padStart(2, "0")}`;
+    const ticks = [];
+    const bars = means.map((mean, index) => {
+      const hour = new Date((first + index * 3600) * 1000).getHours();
+      const label = `${String(hour).padStart(2, "0")}:00`;
+      // Every third hour is named below the bars.
+      ticks.push(`<div class="tick">${hour % 3 === 0 ? `<span>${String(hour).padStart(2, "0")}</span>` : ""}</div>`);
       if (mean === null) return `<div class="bar none" title="${label}"></div>`;
       const share = Math.max(0, Math.min(1, mean / total));
       const height = Math.max(12, Math.round(share * 100));
       const text = isSite ? `${Math.round(mean * 10) / 10}/${total}` : `${Math.round(share * 100)} %`;
       return `<div class="bar ${share > 0 ? "free" : "full"}" style="height:${height}%;" title="${label} · ${text}"></div>`;
     });
-    return `<div class="trend" aria-hidden="true"><div class="bars">${bars.join("")}</div><div class="span">${HISTORY_HOURS} h</div></div>`;
+    const lang = this._lang();
+    return `<div class="trend" aria-hidden="true">
+      <div class="caption"><span>${this._escape(TREND_WORD[lang] || TREND_WORD.en)}</span><span>${this._escape(NOW_WORD[lang] || NOW_WORD.en)} →</span></div>
+      <div class="bars">${bars.join("")}</div>
+      <div class="ticks">${ticks.join("")}</div>
+    </div>`;
   }
 
   _render() {
@@ -794,13 +816,29 @@ class SwissChargingStationsCard extends HTMLElement {
         .addr a { color: inherit; text-decoration: none; }
         .addr a:hover, .addr a:focus-visible { text-decoration: underline; }
         .subhead { margin-bottom: 12px; }
-        .trend { display: flex; align-items: flex-end; gap: 6px; margin: -4px 0 12px; }
-        .bars { flex: 1; display: flex; align-items: flex-end; gap: 2px; height: 26px; }
-        .bar { flex: 1; min-width: 2px; border-radius: 2px 2px 0 0; }
+        .trend { margin: -4px 0 12px; }
+        .caption {
+          display: flex; justify-content: space-between;
+          font-size: 0.75em; color: var(--secondary-text-color); margin-bottom: 3px;
+        }
+        .bars, .ticks { display: flex; gap: 2px; }
+        .bars {
+          align-items: flex-end; height: 32px;
+          border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.3));
+        }
+        .bar, .tick { flex: 1 1 0; min-width: 0; }
+        .bar { border-radius: 2px 2px 0 0; }
         .bar.free { background: var(--success-color, #2e7d32); }
         .bar.full { background: var(--error-color, #c62828); }
-        .bar.none { height: 2px; background: var(--divider-color, rgba(127,127,127,.3)); }
-        .span { flex: none; font-size: 0.75em; color: var(--secondary-text-color); line-height: 1; }
+        .bar.none { height: 0; }
+        .tick {
+          font-size: 0.7em; line-height: 1.5; color: var(--secondary-text-color);
+          white-space: nowrap; overflow: visible;
+        }
+        .tick span {
+          display: inline-block; padding-left: 2px;
+          border-left: 1px solid var(--divider-color, rgba(127,127,127,.5));
+        }
         .grid {
           display: grid; gap: 8px;
           grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
