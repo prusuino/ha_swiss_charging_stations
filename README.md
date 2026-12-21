@@ -193,6 +193,19 @@ The header shows the site name, its address, the weekly opening hours with conse
 
 Each badge can be hidden individually via the visual editor (`hidden_badges` in YAML).
 
+Below the header the card draws one bar per hour of the last 24 hours, as high as the share of charge points that were free in that hour (red where none was), so you see when the site is usually busy. A charge point that is occupied or out of service says since when ("for 25 min"); both come from Home Assistant's own history, so they survive a restart. A tap on the address opens the way there in a maps app.
+
+| Option | Default | Effect |
+|---|---|---|
+| `plug_types` | all | Show only the charge points with one of these plugs. |
+| `min_power` | all | Show only the charge points with at least this power in kW, e.g. `50` for fast chargers. |
+| `distance_from` | none | A zone, a person or a device tracker (`zone.home`, your car): the straight-line distance from there is shown behind the address, in miles where Home Assistant uses them. |
+| `map_provider` | `google` | What a tap on the address opens: `google`, `apple`, `waze`, or `none` for no link. |
+| `trend` | `true` | `false` hides the bars; the card then reads no history, and "for 25 min" counts from the last change Home Assistant knows of. |
+| `hidden_badges` | none | Badges to hide: `availability`, `accessibility`, `renewable`. |
+
+All of them are in the visual editor. The filters only change what this card shows; the sensors keep covering the whole site.
+
 It works for both favorite kinds: a whole site shows one box per connector; a single favorite station shows one box.
 
 ![Three favorite sites in Zurich shown with the bundled card: address, opening hours and price in the header, an availability badge, and one status box per connector with plug type and power](docs/card-example.png)

@@ -2,6 +2,8 @@
 
 ## 1.21.0 — 2026-12-21
 
+- **New in the card: when a site is busy, and for how long a charge point has been taken.** One bar per hour of the last 24 hours shows the share of free charge points, and a charge point that is occupied or out of service says since when ("for 25 min"). Both are read from Home Assistant's history, so they survive a restart. `trend: false` turns the bars off.
+- **New in the card: the way there, the distance, and a filter by power.** A tap on the address opens Google Maps, Apple Maps or Waze (`map_provider`). `distance_from` names a zone, a person or a device tracker, and the straight-line distance from there is shown behind the address. `min_power` shows only the charge points with at least that many kW. All of it is in the visual editor, and a card you already have looks as before, plus the bars and the link.
 - **New: the raw status as an attribute of every charge point status sensor.** The state of `…_connector_<n>_status` is a text in the language of your Home Assistant ("Frei", "Occupied", "Hors service"). The sensor now also has the attribute `status_raw` with the value as the data source gives it (`Available`, `Occupied`, `OutOfService`, `Unknown`), the same as on the favourite station sensor and in the site's `connectors` list. An automation or a card can test it in every language. The state itself is unchanged. Thanks to @timmaurice for the suggestion ([#4](https://github.com/prusuino/ha_swiss_charging_stations/issues/4)).
 
 ## 1.20.1 — 2026-12-18

@@ -14,6 +14,14 @@
  *     — or —
  *   entity: sensor.charging_station_favorite_xxx            (single station)
  *   title: optional override for the card header
+ *   plug_types: only the charge points with one of these plugs
+ *   min_power: only the charge points with at least this power in kW
+ *   distance_from: zone, person or device tracker the distance is measured
+ *     from (a straight line), shown behind the address
+ *   map_provider: google (default), apple, waze or none - what a tap on the
+ *     address opens
+ *   trend: false hides the bars of the last 24 hours; the card then reads
+ *     no history at all
  */
 
 const STATUS_COLORS = {
@@ -54,6 +62,109 @@ const FROM_WORD = { de: "ab", en: "from", fr: "dès", it: "da" };
 // The fee for a car that stays plugged in without charging; the price text
 // itself is the same in every language and says "parking".
 const PARKING_WORD = { de: "Parken", en: "parking", fr: "stationnement", it: "sosta" };
+
+// "for 25 min" below the status of a charge point that is occupied or out
+// of service.
+const SINCE_WORD = { de: "seit", en: "for", fr: "depuis", it: "da" };
+const OVER_WORD = { de: "über", en: "over", fr: "plus de", it: "oltre" };
+
+const HISTORY_HOURS = 24;
+// The history is read again after this time; in between the card works
+// with what it has.
+const HISTORY_REFRESH_MS = 5 * 60 * 1000;
+const SINCE_STATUSES = ["Occupied", "OutOfService"];
+const NO_STATE = ["unavailable", "unknown", ""];
+
+/* "25 min", "2 h 10 min", "3 d 4 h" - the same in all four languages. */
+function formatDuration(seconds) {
+  const minutes = Math.max(0, Math.floor(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
+}
+
+/* Straight-line distance in km between two points (haversine). */
+function distanceKm(lat1, lon1, lat2, lon2) {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const a =
+    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lon2 - lon1) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function formatDistance(km, imperial) {
+  const value = imperial ? km / 1.609344 : km;
+  const text = value < 10 ? value.toFixed(1) : String(Math.round(value));
+  return `${text} ${imperial ? "mi" : "km"}`;
+}
+
+/* Where a tap on the address leads. Coordinates when the source has them,
+ * else the address as a search. Returns "" when there is nothing to open. */
+function mapUrl(provider, latitude, longitude, address) {
+  const lat = Number(latitude);
+  const lon = Number(longitude);
+  const hasPosition =
+    latitude != null && longitude != null && Number.isFinite(lat) && Number.isFinite(lon);
+  const where = hasPosition ? `${lat},${lon}` : encodeURIComponent(address || "");
+  if (!where) return "";
+  if (provider === "apple") {
+    return `https://maps.apple.com/?daddr=${where}`;
+  }
+  if (provider === "waze") {
+    return hasPosition
+      ? `https://waze.com/ul?ll=${where}&navigate=yes`
+      : `https://waze.com/ul?q=${where}&navigate=yes`;
+  }
+  return `https://www.google.com/maps/dir/?api=1&destination=${where}`;
+}
+
+/* One entity's rows of history/history_during_period as [{t, s, a}], t in
+ * seconds, oldest first. */
+function historyRows(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((row) => ({ t: Number(row.lc != null ? row.lc : row.lu), s: row.s, a: row.a }))
+    .filter((row) => Number.isFinite(row.t))
+    .sort((a, b) => a.t - b.t);
+}
+
+/* Since when the last value of `rows` ([{t, v}]) has been the same.
+ * Returns {since, open}: `open` says that it was already so when the
+ * history begins, so the real start lies before `since`. Rows without a
+ * value (v === null: no data) neither end nor start a stretch. */
+function sinceFromRows(rows) {
+  const known = rows.filter((row) => row.v !== null && row.v !== undefined);
+  if (!known.length) return null;
+  const current = known[known.length - 1].v;
+  let index = known.length - 1;
+  while (index > 0 && known[index - 1].v === current) index -= 1;
+  return { since: known[index].t, open: index === 0, value: current };
+}
+
+/* Time-weighted mean of `rows` ([{t, v}], v a number or null) for every
+ * hour between `start` and `end` (seconds). An hour without any value is
+ * null. A value holds until the next row. */
+function hourlyMeans(rows, start, end) {
+  const hours = Math.round((end - start) / 3600);
+  const sums = new Array(hours).fill(0);
+  const weights = new Array(hours).fill(0);
+  for (let i = 0; i < rows.length; i += 1) {
+    const value = rows[i].v;
+    if (value === null || value === undefined || !Number.isFinite(value)) continue;
+    let from = Math.max(rows[i].t, start);
+    const to = Math.min(i + 1 < rows.length ? rows[i + 1].t : end, end);
+    while (from < to) {
+      const hour = Math.min(hours - 1, Math.floor((from - start) / 3600));
+      const stop = Math.min(to, start + (hour + 1) * 3600);
+      sums[hour] += value * (stop - from);
+      weights[hour] += stop - from;
+      from = stop;
+    }
+  }
+  return sums.map((sum, hour) => (weights[hour] > 0 ? sum / weights[hour] : null));
+}
 
 function localPrice(text, lang) {
   return String(text).replace(/\bparking\b/g, PARKING_WORD[lang] || PARKING_WORD.en);
@@ -117,7 +228,33 @@ const EDITOR_LABELS = {
     fr: "Masquer les badges (vide = tout afficher)",
     it: "Nascondi badge (vuoto = mostra tutto)",
   },
+  min_power: {
+    de: "Mindestleistung in kW (leer = alle)",
+    en: "Minimum power in kW (empty = all)",
+    fr: "Puissance minimale en kW (vide = toutes)",
+    it: "Potenza minima in kW (vuoto = tutte)",
+  },
+  distance_from: {
+    de: "Distanz messen ab (Zone, Person oder Gerät)",
+    en: "Measure the distance from (zone, person or device)",
+    fr: "Mesurer la distance depuis (zone, personne ou appareil)",
+    it: "Misurare la distanza da (zona, persona o dispositivo)",
+  },
+  map_provider: {
+    de: "Tippen auf die Adresse öffnet",
+    en: "A tap on the address opens",
+    fr: "Un appui sur l'adresse ouvre",
+    it: "Un tocco sull'indirizzo apre",
+  },
+  trend: {
+    de: "Balken der letzten 24 Stunden anzeigen",
+    en: "Show the bars of the last 24 hours",
+    fr: "Afficher les barres des dernières 24 heures",
+    it: "Mostrare le barre delle ultime 24 ore",
+  },
 };
+
+const NO_MAP_WORD = { de: "Nichts", en: "Nothing", fr: "Rien", it: "Niente" };
 
 const BADGE_LABELS = {
   availability: { de: "Frei-Badge", en: "Availability badge", fr: "Badge disponibilité", it: "Badge disponibilità" },
@@ -163,6 +300,10 @@ class SwissChargingStationsCardEditor extends HTMLElement {
         if (!Array.isArray(config.hidden_badges) || !config.hidden_badges.length) {
           delete config.hidden_badges;
         }
+        if (!(Number(config.min_power) > 0)) delete config.min_power;
+        if (!config.distance_from) delete config.distance_from;
+        if (!config.map_provider || config.map_provider === "google") delete config.map_provider;
+        if (config.trend !== false) delete config.trend;
         this.dispatchEvent(
           new CustomEvent("config-changed", {
             detail: { config },
@@ -180,6 +321,10 @@ class SwissChargingStationsCardEditor extends HTMLElement {
       title: this._config.title || "",
       plug_types: this._config.plug_types || [],
       hidden_badges: this._config.hidden_badges || [],
+      min_power: this._config.min_power,
+      distance_from: this._config.distance_from || "",
+      map_provider: this._config.map_provider || "google",
+      trend: this._config.trend !== false,
     };
     // Offer only the plug types that actually exist at the selected site
     // (falling back to the full national list before an entity is picked).
@@ -216,6 +361,29 @@ class SwissChargingStationsCardEditor extends HTMLElement {
           select: { multiple: true, mode: "dropdown", options: [{ value: "availability", label: BADGE_LABELS.availability[lang] || BADGE_LABELS.availability.en }, { value: "accessibility", label: BADGE_LABELS.accessibility[lang] || BADGE_LABELS.accessibility.en }, { value: "renewable", label: BADGE_LABELS.renewable[lang] || BADGE_LABELS.renewable.en }] },
         },
       },
+      {
+        name: "min_power",
+        selector: { number: { min: 0, max: 400, step: 1, mode: "box", unit_of_measurement: "kW" } },
+      },
+      {
+        name: "distance_from",
+        selector: { entity: { domain: ["zone", "person", "device_tracker"] } },
+      },
+      {
+        name: "map_provider",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "google", label: "Google Maps" },
+              { value: "apple", label: "Apple Maps" },
+              { value: "waze", label: "Waze" },
+              { value: "none", label: NO_MAP_WORD[lang] || NO_MAP_WORD.en },
+            ],
+          },
+        },
+      },
+      { name: "trend", selector: { boolean: {} } },
     ];
     this._form.computeLabel = (schema) =>
       (EDITOR_LABELS[schema.name] &&
@@ -268,6 +436,117 @@ class SwissChargingStationsCard extends HTMLElement {
     return lang.split("-")[0];
   }
 
+  disconnectedCallback() {
+    // A card that comes back (another view, the editor) reads afresh.
+    this._historyAt = 0;
+  }
+
+  /* The status sensor of charge point `num` of a site: the site's own
+   * entity ID plus "_connector_<n>_status". Missing where the user renamed
+   * it - the tile then shows no "for 25 min". */
+  _connectorEntity(num) {
+    const id = `${this._config.entity}_connector_${num}_status`;
+    return this._hass.states[id] ? id : null;
+  }
+
+  /* Reads the last 24 hours once and then every few minutes: the site's
+   * number of free points for the bars, and the status of every charge
+   * point for "occupied for". Runs beside the rendering; a failure (no
+   * recorder, no rights) just leaves the card without bars. */
+  _loadHistory(stateObj, isSite, count) {
+    if (this._config.trend === false || !this._hass.callWS) return;
+    const now = Date.now();
+    if (this._historyFor === this._config.entity && now - (this._historyAt || 0) < HISTORY_REFRESH_MS) {
+      return;
+    }
+    if (this._historyFor !== this._config.entity) this._history = null;
+    this._historyFor = this._config.entity;
+    this._historyAt = now;
+    const ids = [this._config.entity];
+    if (isSite) {
+      for (let num = 1; num <= count; num += 1) {
+        const id = this._connectorEntity(num);
+        if (id) ids.push(id);
+      }
+    }
+    const entity = this._config.entity;
+    this._hass
+      .callWS({
+        type: "history/history_during_period",
+        start_time: new Date(now - HISTORY_HOURS * 3600 * 1000).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: ids,
+        // A single station has its raw status in an attribute; a site's
+        // sensors say all that is needed in their state.
+        minimal_response: isSite,
+        no_attributes: isSite,
+        significant_changes_only: false,
+      })
+      .then((result) => {
+        if (this._config.entity !== entity) return;
+        this._history = { start: now / 1000 - HISTORY_HOURS * 3600, end: now / 1000, rows: {} };
+        for (const id of ids) this._history.rows[id] = historyRows(result && result[id]);
+        this._render();
+      })
+      .catch(() => {
+        this._history = null;
+      });
+  }
+
+  /* "for 25 min" of one charge point, or "". `rows` are [{t, v}] of its
+   * status; `changed` is the entity's own last change, used where the
+   * history says nothing or began with the present status. */
+  _sinceText(rows, changed) {
+    const now = Date.now() / 1000;
+    const found = rows && rows.length ? sinceFromRows(rows) : null;
+    let since = found ? found.since : null;
+    let over = false;
+    if (found && found.open) {
+      // Unchanged in all the history there is: the entity may know better.
+      if (changed !== null && changed < since) since = changed;
+      else over = true;
+    }
+    if (since === null) since = changed;
+    if (since === null || !Number.isFinite(since)) return "";
+    const lang = this._lang();
+    const word = SINCE_WORD[lang] || SINCE_WORD.en;
+    // Unchanged for as long as the history reaches: "for over 24 h".
+    if (over) return `${word} ${OVER_WORD[lang] || OVER_WORD.en} ${HISTORY_HOURS} h`;
+    return `${word} ${formatDuration(now - since)}`;
+  }
+
+  _changed(entityId) {
+    const stateObj = entityId ? this._hass.states[entityId] : null;
+    const time = stateObj ? Date.parse(stateObj.last_changed) / 1000 : NaN;
+    return Number.isFinite(time) ? time : null;
+  }
+
+  /* The bars: one per hour, as high as the share of free points. */
+  _trend(isSite, total) {
+    const history = this._history;
+    if (this._config.trend === false || !history || this._historyFor !== this._config.entity) return "";
+    const rows = (history.rows[this._config.entity] || []).map((row) => {
+      if (isSite) {
+        const value = NO_STATE.includes(String(row.s)) ? NaN : Number(row.s);
+        return { t: row.t, v: Number.isFinite(value) ? value : null };
+      }
+      const raw = row.a && row.a.status_raw;
+      return { t: row.t, v: raw === "Available" ? 1 : SINCE_STATUSES.includes(raw) ? 0 : null };
+    });
+    const means = hourlyMeans(rows, history.start, history.end);
+    if (means.filter((mean) => mean !== null).length < 2 || !(total > 0)) return "";
+    const bars = means.map((mean, hour) => {
+      const from = new Date((history.start + hour * 3600) * 1000);
+      const label = `${String(from.getHours()).padStart(2, "0")}:${String(from.getMinutes()).padStart(2, "0")}`;
+      if (mean === null) return `<div class="bar none" title="${label}"></div>`;
+      const share = Math.max(0, Math.min(1, mean / total));
+      const height = Math.max(12, Math.round(share * 100));
+      const text = isSite ? `${Math.round(mean * 10) / 10}/${total}` : `${Math.round(share * 100)} %`;
+      return `<div class="bar ${share > 0 ? "free" : "full"}" style="height:${height}%;" title="${label} · ${text}"></div>`;
+    });
+    return `<div class="trend" aria-hidden="true"><div class="bars">${bars.join("")}</div><div class="span">${HISTORY_HOURS} h</div></div>`;
+  }
+
   _render() {
     if (!this._hass || !this._config) return;
     const stateObj = this._hass.states[this._config.entity];
@@ -310,6 +589,25 @@ class SwissChargingStationsCard extends HTMLElement {
       [attrs.postal_code, attrs.city].filter(Boolean).join(" "),
     ].filter(Boolean);
     const address = addressParts.join(", ");
+    // A tap on the address opens the maps app with the way there.
+    const provider = this._config.map_provider || "google";
+    const addressUrl =
+      provider === "none" ? "" : mapUrl(provider, attrs.latitude, attrs.longitude, address);
+    // Straight-line distance from a zone, a person or a device tracker.
+    let distance = "";
+    const origin = this._config.distance_from ? this._hass.states[this._config.distance_from] : null;
+    if (origin && attrs.latitude != null && attrs.longitude != null) {
+      const km = distanceKm(
+        Number(origin.attributes.latitude),
+        Number(origin.attributes.longitude),
+        Number(attrs.latitude),
+        Number(attrs.longitude)
+      );
+      if (Number.isFinite(km)) {
+        const system = (this._hass.config && this._hass.config.unit_system) || {};
+        distance = formatDistance(km, system.length === "mi");
+      }
+    }
     // Localized server-built weekly schedule ("Mo–Fr 08:00–20:00 · Sa
     // 07:30–18:00" / "24 h geöffnet"), absent when the source has no
     // schedule data for this site.
@@ -342,6 +640,14 @@ class SwissChargingStationsCard extends HTMLElement {
     const plugMatch = (plugs) =>
       !visiblePlugs ||
       (Array.isArray(plugs) && plugs.some((p) => visiblePlugs.includes(p)));
+    // Optional minimum power (config `min_power`, kW): the same kind of
+    // filter, and with the same fallback when it matches nothing.
+    const minPower = Number(this._config.min_power) > 0 ? Number(this._config.min_power) : 0;
+
+    this._loadHistory(stateObj, isSite, isSite ? attrs.connectors.length : 0);
+    const history =
+      this._history && this._historyFor === this._config.entity ? this._history.rows : {};
+    let trendTotal = 1;
 
     let boxes;
     let badge = "";
@@ -352,6 +658,11 @@ class SwissChargingStationsCard extends HTMLElement {
         const filtered = shown.filter(({ c }) => plugMatch(c.plug_types));
         if (filtered.length) shown = filtered;
       }
+      if (minPower) {
+        const filtered = shown.filter(({ c }) => Number(c.power_kw) >= minPower);
+        if (filtered.length) shown = filtered;
+      }
+      trendTotal = attrs.count_total || attrs.connectors.length;
       const filtering = shown.length !== attrs.connectors.length;
       const total = filtering
         ? shown.length
@@ -381,27 +692,51 @@ class SwissChargingStationsCard extends HTMLElement {
       if (tilePrices && price) {
         price = `${FROM_WORD[this._lang()] || FROM_WORD.en} ${price}`;
       }
-      boxes = shown.map(({ c, num }) =>
-        this._box(
+      boxes = shown.map(({ c, num }) => {
+        let since = "";
+        if (!siteClosed && SINCE_STATUSES.includes(c.status_raw)) {
+          const id = this._connectorEntity(num);
+          if (id) {
+            const rows = (history[id] || []).map((row) => ({
+              t: row.t,
+              v: NO_STATE.includes(String(row.s)) ? null : row.s,
+            }));
+            since = this._sinceText(rows, this._changed(id));
+          }
+        }
+        return this._box(
           siteClosed ? "Closed" : c.status_raw,
           siteClosed ? closedWord : c.status,
           c.power_kw,
           shortPlugs(c.plug_types, this._lang()),
           num,
-          tilePrices ? shortPrice(c.price) : ""
-        )
-      );
+          tilePrices ? shortPrice(c.price) : "",
+          since
+        );
+      });
     } else {
+      let since = "";
+      if (!siteClosed && SINCE_STATUSES.includes(attrs.status_raw)) {
+        const rows = (history[this._config.entity] || []).map((row) => ({
+          t: row.t,
+          v: (row.a && row.a.status_raw) || null,
+        }));
+        since = this._sinceText(rows, this._changed(this._config.entity));
+      }
       boxes = [
         this._box(
           siteClosed ? "Closed" : attrs.status_raw,
           siteClosed ? closedWord : stateObj.state,
           attrs.power_kw,
           shortPlugs(attrs.plug_types, this._lang()),
-          null
+          null,
+          "",
+          since
         ),
       ];
     }
+    const trend = this._trend(isSite, trendTotal);
+    const addressText = [address, distance].filter(Boolean).join(" · ");
 
     this._root.innerHTML = `
       <style>
@@ -456,7 +791,16 @@ class SwissChargingStationsCard extends HTMLElement {
           font-size: 0.85em; color: var(--secondary-text-color);
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
+        .addr a { color: inherit; text-decoration: none; }
+        .addr a:hover, .addr a:focus-visible { text-decoration: underline; }
         .subhead { margin-bottom: 12px; }
+        .trend { display: flex; align-items: flex-end; gap: 6px; margin: -4px 0 12px; }
+        .bars { flex: 1; display: flex; align-items: flex-end; gap: 2px; height: 26px; }
+        .bar { flex: 1; min-width: 2px; border-radius: 2px 2px 0 0; }
+        .bar.free { background: var(--success-color, #2e7d32); }
+        .bar.full { background: var(--error-color, #c62828); }
+        .bar.none { height: 2px; background: var(--divider-color, rgba(127,127,127,.3)); }
+        .span { flex: none; font-size: 0.75em; color: var(--secondary-text-color); line-height: 1; }
         .grid {
           display: grid; gap: 8px;
           grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -471,6 +815,7 @@ class SwissChargingStationsCard extends HTMLElement {
         .box .plug { font-size: 0.95em; font-weight: 600; }
         .box .power { font-size: 1.1em; font-weight: 600; }
         .box .status { font-size: 0.85em; font-weight: 500; }
+        .box .since { font-size: 0.8em; font-weight: 400; opacity: 0.95; }
         .box .price { font-size: 0.8em; font-weight: 500; opacity: 0.95; }
       </style>
       <ha-card>
@@ -484,15 +829,18 @@ class SwissChargingStationsCard extends HTMLElement {
             </div>
           </div>
           <div class="subhead">
-            ${address ? `<div class="addr">${this._escape(address)}</div>` : ""}
+            ${addressText ? `<div class="addr">${addressUrl ? `<a href="${this._escape(addressUrl)}" target="_blank" rel="noopener noreferrer">${this._escape(addressText)}</a>` : this._escape(addressText)}</div>` : ""}
             ${openingHours ? `<div class="addr">${this._escape(openingHours)}</div>` : ""}
             ${price ? `<div class="addr">${this._escape(price)}</div>` : ""}
           </div>
+          ${trend}
           <div class="grid">${boxes.join("")}</div>
         </div>
       </ha-card>`;
 
-    this._root.querySelector("ha-card").addEventListener("click", () => {
+    this._root.querySelector("ha-card").addEventListener("click", (ev) => {
+      // The address is a link of its own and must not open the dialog too.
+      if (ev.composedPath().some((node) => node.tagName === "A")) return;
       this.dispatchEvent(
         new CustomEvent("hass-more-info", {
           bubbles: true,
@@ -503,7 +851,7 @@ class SwissChargingStationsCard extends HTMLElement {
     });
   }
 
-  _box(statusRaw, statusText, powerKw, plugShort, num, priceShort = "") {
+  _box(statusRaw, statusText, powerKw, plugShort, num, priceShort = "", sinceText = "") {
     const color = Object.prototype.hasOwnProperty.call(STATUS_COLORS, statusRaw) ? STATUS_COLORS[statusRaw] : UNKNOWN_COLOR;
     const power = powerKw ? `${Number(powerKw)} kW` : "";
     return `<div class="box" style="background:${color};">
@@ -511,6 +859,7 @@ class SwissChargingStationsCard extends HTMLElement {
       ${plugShort ? `<div class="plug">${this._escape(plugShort)}</div>` : ""}
       ${power ? `<div class="power">${this._escape(power)}</div>` : ""}
       <div class="status">${this._escape(statusText || "?")}</div>
+      ${sinceText ? `<div class="since">${this._escape(sinceText)}</div>` : ""}
       ${priceShort ? `<div class="price">${this._escape(priceShort)}</div>` : ""}
     </div>`;
   }
