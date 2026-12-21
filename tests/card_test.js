@@ -106,6 +106,25 @@ async function render(config, h) {
   // a history call that fails leaves a working card
   card = await render({}, hass({ ws: () => Promise.reject(new Error("no recorder")) })); assert.ok(card._root.innerHTML.includes("seit 3 min"));
 
+  // the charge point sensors are found through the device, whatever their entity IDs
+  // begin with; a leftover without a state beside the live one is passed over
+  const other = "sensor.charging_station_favorite_location_mitte_ab12_q97x";
+  const reg = { [site]: { entity_id: site, device_id: "d1" }, "sensor.elsewhere_connector_2_status": { entity_id: "sensor.elsewhere_connector_2_status", device_id: "d2" } };
+  const regStates = { "sensor.elsewhere_connector_2_status": { state: "Besetzt", last_changed: iso(500) } };
+  for (const n of [1, 2, 3]) {
+    reg[`${site}_connector_${n}_status`] = { entity_id: `${site}_connector_${n}_status`, device_id: "d1" };
+    reg[`${other}_connector_${n}_status`] = { entity_id: `${other}_connector_${n}_status`, device_id: "d1" };
+    regStates[`${site}_connector_${n}_status`] = { state: "unavailable", last_changed: iso(1) };
+    regStates[`${other}_connector_${n}_status`] = { state: "x", last_changed: iso(n === 2 ? 17 : 44) };
+  }
+  h = hass({ states: regStates }); h.entities = reg; card = await render({ trend: false }, h); html = card._root.innerHTML;
+  assert.ok(html.includes("seit 17 min") && html.includes("seit 44 min"), "by device: " + (html.match(/class="since">[^<]*/g) || []));
+  h = hass({ states: regStates }); h.entities = reg; card = await render({}, h);
+  assert.deepEqual(h.calls[0].entity_ids, [site, `${other}_connector_1_status`, `${other}_connector_2_status`, `${other}_connector_3_status`]);
+  // without the registry: a leftover without a state gives no time at all
+  const stale = {}; for (const n of [1, 2, 3]) stale[`${site}_connector_${n}_status`] = { state: "unavailable", last_changed: iso(1) };
+  card = await render({ trend: false }, hass({ states: stale })); assert.ok(!card._root.innerHTML.includes('class="since"'));
+
   // single station: raw status from the attribute
   const one = "sensor.charging_station_favorite_one_ab12";
   const single = { [one]: { state: "Occupied", last_changed: iso(2), attributes: { friendly_name: "One", status_raw: "Occupied", power_kw: 50, plug_types: ["CHAdeMO"], street: "Weg 2", city: "Bern" } } };

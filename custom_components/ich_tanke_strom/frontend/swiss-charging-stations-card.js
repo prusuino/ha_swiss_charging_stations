@@ -450,12 +450,36 @@ class SwissChargingStationsCard extends HTMLElement {
     this._historyAt = 0;
   }
 
-  /* The status sensor of charge point `num` of a site: the site's own
-   * entity ID plus "_connector_<n>_status". Missing where the user renamed
-   * it - the tile then shows no "for 25 min". */
+  /* The status sensor of charge point `num` of a site. The sensors of a
+   * site belong to one device, and their entity IDs end in
+   * "_connector_<n>_status"; the part before that need not be the site's
+   * own entity ID (entries from before the per-entry tag, renamed
+   * entities), so they are looked up through the device. Where two match
+   * one number (a leftover beside the live one), the one with a state
+   * wins. Null when there is none - the tile then shows no "for 25 min". */
   _connectorEntity(num) {
-    const id = `${this._config.entity}_connector_${num}_status`;
-    return this._hass.states[id] ? id : null;
+    const registry = this._hass.entities;
+    const site = registry && registry[this._config.entity];
+    if (!site || !site.device_id) {
+      const id = `${this._config.entity}_connector_${num}_status`;
+      return this._usable(id) ? id : null;
+    }
+    if (this._connectorsOf !== registry || this._connectorsFor !== this._config.entity) {
+      this._connectorsOf = registry;
+      this._connectorsFor = this._config.entity;
+      this._connectors = {};
+      for (const entry of Object.values(registry)) {
+        if (entry.device_id !== site.device_id) continue;
+        const match = /_connector_(\d+)_status$/.exec(entry.entity_id);
+        if (match) (this._connectors[match[1]] = this._connectors[match[1]] || []).push(entry.entity_id);
+      }
+    }
+    return (this._connectors[String(num)] || []).find((id) => this._usable(id)) || null;
+  }
+
+  _usable(entityId) {
+    const stateObj = this._hass.states[entityId];
+    return Boolean(stateObj) && !NO_STATE.includes(String(stateObj.state));
   }
 
   /* Reads the last 24 hours once and then every few minutes: the site's

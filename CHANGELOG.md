@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.1 — 2026-12-21
+
+- **Fixed in the card: "for 25 min" at a site whose sensors are named differently.** The card looked for the status sensor of each charge point under the site sensor's own entity ID. At a favourite site from before the per-entry tag, or one whose entities were renamed, it found none, or a leftover without a state, and then counted from the last restart. The sensors are now found through the site's device, whatever their entity IDs begin with.
+
 ## 1.21.0 — 2026-12-21
 
 - **New in the card: when a site is busy, and for how long a charge point has been taken.** One bar per hour of the last 24 hours shows the share of free charge points, and a charge point that is occupied or out of service says since when ("for 25 min"). Both are read from Home Assistant's history, so they survive a restart. `trend: false` turns the bars off.
