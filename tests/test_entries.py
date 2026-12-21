@@ -357,7 +357,7 @@ async def test_favorite_site_follows_its_charge_points(hass: HomeAssistant, enab
         summary = _state(hass, "sensor", entry, "available")
         assert (summary.entity_id, summary.state, summary.attributes["count_total"]) == (stem, "1", 2)
         assert [c["evse_id"] for c in summary.attributes["connectors"]] == ["E1", "E2"]
-        assert hass.states.get(f"{stem}_connector_2_status").attributes.get("status_raw", "Occupied") == "Occupied"
+        assert hass.states.get(f"{stem}_connector_2_status").attributes["status_raw"] == "Occupied"
         assert hass.states.get(f"{stem}_connector_2_power_kw").state == "150"
         assert _state(hass, "sensor", entry, "available_ccs2").state == "1"
 

@@ -858,6 +858,12 @@ class FavoriteLocationConnectorStatusSensor(CoordinatorEntity[FavoriteLocationCo
         return localized_status(c.get("status"), self._hass_ref)
 
     @property
+    def extra_state_attributes(self):
+        # Raw key for automations and cards — the state itself is localized.
+        c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
+        return {"status_raw": c.get("status")}
+
+    @property
     def icon(self):
         c = (self.coordinator.data or {}).get("connectors", {}).get(self._evse_id) or {}
         return icon_for_status(c.get("status"))

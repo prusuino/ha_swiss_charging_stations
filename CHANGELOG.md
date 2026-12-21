@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.0 — 2026-12-21
+
+- **New: the raw status as an attribute of every charge point status sensor.** The state of `…_connector_<n>_status` is a text in the language of your Home Assistant ("Frei", "Occupied", "Hors service"). The sensor now also has the attribute `status_raw` with the value as the data source gives it (`Available`, `Occupied`, `OutOfService`, `Unknown`), the same as on the favourite station sensor and in the site's `connectors` list. An automation or a card can test it in every language. The state itself is unchanged. Thanks to @timmaurice for the suggestion ([#4](https://github.com/prusuino/ha_swiss_charging_stations/issues/4)).
+
 ## 1.20.1 — 2026-12-18
 
 - **The cheapest station is one you can use right now.** Since prices belong to charge points, the cheapest-station sensor could name the price of a charge point that is in use, as long as another one at the site was free. It now takes the lowest price among the free charge points of each site.
