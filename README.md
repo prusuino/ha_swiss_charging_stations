@@ -82,10 +82,10 @@ The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#
 
 | Entity | Type | Description |
 |---|---|---|
-| `sensor.charging_station_favorite_location_<name>_<id>` | Sensor | State = number of currently available charge points at the site. Attributes: total charge point count, `available_by_plug_type` (available count per plug type as a dictionary), derived site status, address, and a `connectors` list with each charge point's own status, power (kW), and plug type. |
+| `sensor.charging_station_favorite_location_<name>_<id>` | Sensor | State = number of currently available charge points at the site. Attributes: total charge point count, `available_by_plug_type` (available count per plug type as a dictionary), derived site status, address, and a `connectors` list with each charge point's EvseID, number (`number`, the `<n>` of its sensors), own status, power (kW), and plug type. |
 | `sensor.charging_station_favorite_location_<name>_<id>_available_<plug>` | Sensor | One per plug type present at the site (e.g. `..._available_ccs2`, `..._available_chademo`): number of currently available charge points offering that plug type — free CCS vs free CHAdeMO at a mixed site. Created automatically. |
 | `sensor.charging_station_favorite_location_<name>_<id>_status` | Sensor | Derived overall site status: available / occupied / **closed** (every connector out of service at a non-24h site — i.e. outside opening hours) / out of service (same, but at a 24h site). Localized state; raw `site_status` attribute for automations. |
-| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_status` | Sensor | Current status of connector `<n>` at the site (available / occupied / out of service). Localized state; raw `status_raw` attribute (`Available`, `Occupied`, `OutOfService`, `Unknown`) for automations and cards. |
+| `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_status` | Sensor | Current status of connector `<n>` at the site (available / occupied / out of service). Localized state; raw `status_raw` attribute (`Available`, `Occupied`, `OutOfService`, `Unknown`) for automations and cards, and the charge point's `evse_id`. |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_power_kw` | Sensor | Charging power (kW) of connector `<n>`. |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_plug_type` | Sensor | Plug type(s) of connector `<n>`. |
 | `sensor.charging_station_favorite_location_<name>_<id>_connector_<n>_operator` | Sensor | Operator of connector `<n>`. Disabled by default on new installations (the site's summary sensor carries the operator); enable it on the device page if you want it. |
@@ -93,7 +93,7 @@ The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#
 | `sensor.charging_station_favorite_location_<name>_<id>_price` | Sensor | The site's published ad-hoc price — same behavior as the single-favorite price sensor above. |
 | `sensor.charging_station_favorite_location_<name>_<id>_price_kwh` | Sensor | The site's price per kWh as a number — same behavior as the single-favorite sensor above. |
 
-`<name>` and `<id>` as for a favorite station: the site's name as a slug plus the entry's four-character tag, e.g. `sensor.charging_station_favorite_location_migros_aarau_7f3a_connector_1_status`. One set of these five per connector is created automatically (e.g. a site with 6 connectors gets 6×5 = 30 connector sensors, plus the summary sensor above). The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#dashboard) below renders the site's summary and per-connector state without you building a card by hand.
+`<name>` and `<id>` as for a favorite station: the site's name as a slug plus the entry's four-character tag, e.g. `sensor.charging_station_favorite_location_migros_aarau_7f3a_connector_1_status`. One set of these five per connector is created automatically (e.g. a site with 6 connectors gets 6×5 = 30 connector sensors, plus the summary sensor above). A connector keeps its number; one that joins the site later gets the next free number. The [dashboard strategy](https://github.com/prusuino/ha_swiss_charging_stations#dashboard) below renders the site's summary and per-connector state without you building a card by hand.
 
 Favorites (station or site) intentionally have no `geo_location` map marker — the radius overview already covers map display, so a favorite is tracked purely via its sensors, keeping the map free of clutter.
 
@@ -366,7 +366,7 @@ The integration declares **Gold** on the [Home Assistant integration quality sca
 - Data quality/freshness varies by charging network operator — some feeds update within minutes, others less frequently. This reflects the operators' own reporting, not a limitation of this integration.
 - This integration is unofficial and not affiliated with, endorsed by, or supported by the BFE, EnergieSchweiz, swisstopo, or ich-tanke-strom.ch. It only reads their published Open Data.
 - If the source API is unreachable, the sensors and map markers become unavailable instead of showing stale data.
-- **Download diagnostics** (entry menu under **Settings → Devices & services**) gives the entry's configuration, what the integration last fetched and the current state of its entities, with coordinates, distances, credentials and the entry's title and unique id redacted. Entity ids and names stay readable and can contain a place or stop name, so look through the file before attaching it to a public issue.
+- **Download diagnostics** (entry menu under **Settings → Devices & services**) gives the entry's configuration, what the integration last fetched and the current state of its entities, with coordinates, distances, station names and addresses, credentials and the entry's title and unique id redacted. Entity ids and entity names stay readable and can contain a place or stop name, so look through the file before attaching it to a public issue.
 
 ## Data source & license
 

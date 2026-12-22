@@ -36,6 +36,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN, KM_PER_DEGREE
+from .oicp import get_oicp_cache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,8 +58,13 @@ STATUS_MAX_REQUESTS = 8
 # Without a successful status read for this long the kept status values are
 # no longer applied; the previous source's status is shown instead.
 STATUS_STALE_AFTER_SECONDS = 600
-# After a failure the API is left alone for this long.
+# After a failure the API is asked again after one minute, then after two,
+# four and so on, up to this long.
 RETRY_MINUTES = 30
+# While the previous source delivers nothing, everything depends on this API:
+# it is then never left alone for longer than this, which is less than the
+# kept status lasts (STATUS_STALE_AFTER_SECONDS).
+RETRY_ONLY_SOURCE_MINUTES = 5
 MAX_PAGES = 20
 # A charge point only the new API lists is not added when the previous source
 # already has one this close: the same hardware is sometimes listed under
@@ -211,9 +217,11 @@ class OcpiCache:
         # status key -> (status in the previous source's vocabulary, last_updated)
         self._status: dict[tuple, tuple[str, str | None]] = {}
         self._locations_at = 0.0
+        self._locations_failed_at = 0.0
         self._status_at = 0.0
         self._status_synced: datetime | None = None
         self._failed_at = 0.0
+        self._failures = 0
         self._warned = False
 
     # -- state ---------------------------------------------------------------
@@ -227,7 +235,11 @@ class OcpiCache:
 
     def usable(self) -> bool:
         """True while the kept status values are recent enough to apply."""
-        return bool(self._evses) and time.monotonic() - self._status_at < STATUS_STALE_AFTER_SECONDS
+        return (
+            bool(self._evses)
+            and bool(self._status_at)
+            and time.monotonic() - self._status_at < STATUS_STALE_AFTER_SECONDS
+        )
 
     # -- reading -------------------------------------------------------------
     async def _get(self, hass: HomeAssistant, url: str) -> tuple[Any, str | None]:
@@ -252,6 +264,11 @@ class OcpiCache:
                     for candidate in (evse.get("evse_id"), evse.get("physical_reference")):
                         if candidate and "*" in candidate:
                             by_id.setdefault(normalize_evse_id(candidate), key)
+        if self._evses and evses.keys() - self._evses.keys():
+            # The status records of the new charge points were passed over so
+            # far, and only changes are asked for: without one full read they
+            # would stay "Unknown" until their status next changes.
+            self._status_synced = None
         self._evses, self._by_evse_id = evses, by_id
         self._status = {key: value for key, value in self._status.items() if key in evses}
 
@@ -288,17 +305,46 @@ class OcpiCache:
                 return  # a full answer within one second: nothing to continue from
             since = reached
 
+    def _retry_minutes(self, hass: HomeAssistant) -> int:
+        """How long the API is left alone after the failures so far."""
+        longest = RETRY_MINUTES
+        if not get_oicp_cache(hass).delivering:
+            longest = min(longest, RETRY_ONLY_SOURCE_MINUTES)
+        return min(longest, 2 ** (self._failures - 1))
+
+    async def _refresh_locations(self, hass: HomeAssistant, now: float) -> None:
+        """Read the locations when they are due. A failed read is only raised
+        while there are none: the status can be read for the ones known."""
+        if self._evses:
+            if now - self._locations_at < LOCATIONS_MAX_AGE_HOURS * 3600:
+                return
+            if self._locations_failed_at and now - self._locations_failed_at < RETRY_MINUTES * 60:
+                return
+        try:
+            await self._load_locations(hass)
+        except Exception as err:  # noqa: BLE001 - whatever the reason, the known locations are still good
+            if not self._evses:
+                raise
+            if not self._locations_failed_at:
+                _LOGGER.warning(
+                    "The charge points of the ich-tanke-strom.ch API could not be read again (%s); "
+                    "the ones read earlier stay in use",
+                    type(err).__name__,
+                )
+            self._locations_failed_at = time.monotonic()
+            return
+        self._locations_at = now
+        self._locations_failed_at = 0.0
+
     async def async_ensure_fresh(self, hass: HomeAssistant) -> None:
         """Bring locations and status up to date. Never raises."""
         async with self._lock:
             now = time.monotonic()
-            if self._failed_at and now - self._failed_at < RETRY_MINUTES * 60:
+            if self._failed_at and now - self._failed_at < self._retry_minutes(hass) * 60:
                 return
             try:
                 started = datetime.now(UTC)
-                if not self._evses or now - self._locations_at >= LOCATIONS_MAX_AGE_HOURS * 3600:
-                    await self._load_locations(hass)
-                    self._locations_at = now
+                await self._refresh_locations(hass, now)
                 if self._status_synced is None:
                     await self._load_status(hass, datetime(2020, 1, 1, tzinfo=UTC))
                 elif now - self._status_at >= STATUS_MIN_INTERVAL_SECONDS:
@@ -310,16 +356,17 @@ class OcpiCache:
                 if self._failed_at:
                     _LOGGER.info("The ich-tanke-strom.ch API answers again")
                 self._failed_at = 0.0
+                self._failures = 0
                 self._warned = False
             except Exception as err:  # noqa: BLE001 - an optional source must never break a refresh
-                self._failed_at = now
+                self._failed_at = time.monotonic()
+                self._failures += 1
                 if not self._warned:
                     self._warned = True
                     _LOGGER.warning(
-                        "The new ich-tanke-strom.ch API could not be read (%s); the status of the previous "
-                        "source is shown, the API is tried again in %d minutes",
+                        "The new ich-tanke-strom.ch API could not be read (%s); it is tried again in a minute, "
+                        "and at growing intervals after that",
                         type(err).__name__,
-                        RETRY_MINUTES,
                     )
 
     # -- use -------------------------------------------------------------------

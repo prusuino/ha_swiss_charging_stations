@@ -258,6 +258,24 @@ async def test_plug_type_sensors_follow_the_configure_dialog(hass: HomeAssistant
         assert _state(hass, "sensor", entry, "free_type2_outlet") is not None
 
 
+async def test_a_disabled_plug_type_sensor_can_be_deselected(hass: HomeAssistant, enable_custom_integrations, caplog) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="Test", data=RADIUS, options={CONF_PLUG_TYPE_SENSORS: [CCS]})
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    unique_id = f"{entry.entry_id}_free_ccs2"
+    registry.async_get_or_create("sensor", DOMAIN, unique_id, config_entry=entry, disabled_by=er.RegistryEntryDisabler.USER)
+    with (
+        patch(COORD + "async_fetch_stations", side_effect=lambda *args: _stations()),
+        patch(COORD + "get_price_cache", return_value=_Prices({})),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        hass.config_entries.async_update_entry(entry, options={CONF_PLUG_TYPE_SENSORS: []})
+        await hass.async_block_till_done()
+    assert registry.async_get_entity_id("sensor", DOMAIN, unique_id) is None
+    assert "Traceback" not in caplog.text
+
+
 async def test_radius_entry_survives_a_card_that_cannot_be_served_and_unloads(hass: HomeAssistant, enable_custom_integrations) -> None:
     with (
         patch(COORD + "async_fetch_stations", side_effect=lambda *args: _stations()) as fetch,

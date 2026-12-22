@@ -47,6 +47,8 @@ _LOGGER = logging.getLogger(__name__)
 
 TARIFFS_URL = OCPI_BASE_URL + "tariffs?limit=1000"
 PRICE_MAX_AGE_HOURS = 6
+# After a failed read the tariffs are asked for again after this long.
+PRICE_RETRY_MINUTES = 15
 AD_HOC = "AD_HOC_PAYMENT"
 CURRENCY = "CHF"
 # Swiss standard VAT rate, for net tariffs that name no rate.
@@ -227,6 +229,7 @@ class PriceCache:
         self._texts: dict[tuple, tuple[int, str | None]] = {}
         self._ocpi: OcpiCache | None = None
         self._fetched_at: datetime | None = None
+        self._failed_at: datetime | None = None
         self._lock = asyncio.Lock()
 
     @property
@@ -236,10 +239,13 @@ class PriceCache:
 
     async def async_ensure_fresh(self, hass: HomeAssistant) -> None:
         """Refresh the cache if stale. Best-effort: on failure the previous
-        (possibly empty) data stays in place and the next refresh retries."""
+        (possibly empty) data stays in place and the read is retried after
+        PRICE_RETRY_MINUTES."""
         async with self._lock:
             self._ocpi = get_ocpi_cache(hass)
             if self._fetched_at and datetime.now() - self._fetched_at < timedelta(hours=PRICE_MAX_AGE_HOURS):
+                return
+            if self._failed_at and datetime.now() - self._failed_at < timedelta(minutes=PRICE_RETRY_MINUTES):
                 return
             try:
                 # The connectors that name the tariffs come with the locations.
@@ -254,14 +260,15 @@ class PriceCache:
                         if isinstance(tariff, dict) and tariff.get("type") == AD_HOC:
                             tariffs[(tariff.get("country_code"), tariff.get("party_id"), tariff.get("id"))] = tariff
                 self._tariffs, self._texts = tariffs, {}
-                self._fetched_at = datetime.now()
+                self._fetched_at, self._failed_at = datetime.now(), None
                 _LOGGER.debug("Price data refreshed: %d ad-hoc tariffs", len(tariffs))
             except Exception:  # noqa: BLE001 - price lookup is an optional extra, never break a refresh
-                # Back off a full cycle after a failure too — without this,
-                # an outage of the price source would add a failing extra
-                # request to every 5-minute status refresh.
-                self._fetched_at = datetime.now()
-                _LOGGER.warning("Fetching charging price data failed; prices unavailable", exc_info=True)
+                # Back off after a failure too — without this, an outage of
+                # the price source would add a failing extra request to every
+                # 5-minute status refresh. One log entry per outage.
+                if self._failed_at is None:
+                    _LOGGER.warning("Fetching charging price data failed; prices unavailable", exc_info=True)
+                self._failed_at = datetime.now()
 
     def _text(self, key: tuple, now: datetime) -> str | None:
         bucket = int(now.timestamp() // (_TEXT_MINUTES * 60))

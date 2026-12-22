@@ -125,6 +125,26 @@ async function render(config, h) {
   const stale = {}; for (const n of [1, 2, 3]) stale[`${site}_connector_${n}_status`] = { state: "unavailable", last_changed: iso(1) };
   card = await render({ trend: false }, hass({ states: stale })); assert.ok(!card._root.innerHTML.includes('class="since"'));
 
+  // a charge point that joined later: E2 is number 3, its sensor says so; the
+  // tiles carry the numbers of the sensors, and each one its own time
+  h = hass(); const list = h.states[site].attributes.connectors;
+  list[0].number = 1; list[1].number = 3; list[2].number = 2;
+  h.states[`${site}_connector_3_status`] = { state: "Besetzt", last_changed: iso(25), attributes: { evse_id: "E2" } };
+  h.states[`${site}_connector_2_status`] = { state: "Ausser Betrieb", last_changed: iso(50), attributes: { evse_id: "E3" } };
+  card = await render({ trend: false }, h); html = card._root.innerHTML;
+  const order = (html.match(/class="since">[^<]*/g) || []).map((text) => text.split(">")[1]);
+  assert.deepEqual(order, ["seit 50 min", "seit 25 min"], "each tile its own time");
+  // by the device: the EvseID decides, not the number in the entity ID
+  h.states[`${site}_connector_3_status`].attributes.evse_id = "E3";
+  h.states[`${site}_connector_2_status`].attributes.evse_id = "E2";
+  h.entities = { [site]: { entity_id: site, device_id: "d1" } };
+  for (const n of [1, 2, 3]) h.entities[`${site}_connector_${n}_status`] = { entity_id: `${site}_connector_${n}_status`, device_id: "d1" };
+  card = await render({ trend: false }, h); html = card._root.innerHTML;
+  assert.deepEqual((html.match(/class="since">[^<]*/g) || []).map((text) => text.split(">")[1]), ["seit 25 min", "seit 50 min"]);
+  // without the device, a sensor of another charge point is not taken
+  delete h.entities;
+  card = await render({ trend: false }, h); assert.ok(!card._root.innerHTML.includes('class="since"'));
+
   // single station: raw status from the attribute
   const one = "sensor.charging_station_favorite_one_ab12";
   const single = { [one]: { state: "Occupied", last_changed: iso(2), attributes: { friendly_name: "One", status_raw: "Occupied", power_kw: 50, plug_types: ["CHAdeMO"], street: "Weg 2", city: "Bern" } } };

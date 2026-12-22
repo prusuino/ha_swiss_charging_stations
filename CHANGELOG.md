@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.21.2 — 2026-12-22
+
+- **Fixed: all sensors could go unavailable for about 25 minutes after a single failed request** to ich-tanke-strom.ch. The request is now repeated after a minute, and the status read before stays in use meanwhile.
+- **Fixed: a newly listed charge point showed "Unknown"** until its status next changed. It now gets its status right away.
+- **Fixed: a favorite was reported as "no longer listed"** while ich-tanke-strom.ch was merely unreachable.
+- **Fixed: prices said "Not published" for six hours** after one failed read. They are read again after 15 minutes.
+- **Fixed: opening hours past midnight.** Such a site was shown as open or closed on the wrong night, and hours ending at 00:00 counted as closed.
+- **Fixed: two charge points of a site could have the same number.** When a site grew, a new charge point could get the number of another one, and the card showed the wrong "occupied for". Every charge point now keeps a number of its own; entity ids do not change.
+- Fixed: deselecting a plug type whose sensor was disabled left the sensor behind.
+- The diagnostics download no longer contains addresses and station names.
+
 ## 1.21.1 — 2026-12-21
 
 - **Fixed in the card: "for 25 min" at a site whose sensors are named differently.** The card looked for the status sensor of each charge point under the site sensor's own entity ID. At a favourite site from before the per-entry tag, or one whose entities were renamed, it found none, or a leftover without a state, and then counted from the last restart. The sensors are now found through the site's device, whatever their entity IDs begin with.

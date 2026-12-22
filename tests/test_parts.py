@@ -272,7 +272,9 @@ async def test_prices_come_from_the_ad_hoc_tariffs_and_are_read_once(hass: HomeA
     assert [s["price"] for s in stations.values()] == ["0.48 CHF/kWh", None]
 
 
-async def test_price_source_down_means_no_prices_and_no_retry_storm(hass: HomeAssistant, aioclient_mock) -> None:
+async def test_price_source_down_means_no_prices_and_no_retry_storm(
+    hass: HomeAssistant, aioclient_mock, freezer, caplog
+) -> None:
     aioclient_mock.get(LOCATIONS_URL, text=ocpi_answer(PRICED))
     aioclient_mock.get(STATUS_URL, text=ocpi_answer([]))
     aioclient_mock.get(TARIFFS_URL, status=500)
@@ -282,6 +284,18 @@ async def test_price_source_down_means_no_prices_and_no_retry_storm(hass: HomeAs
     calls = aioclient_mock.call_count
     await cache.async_ensure_fresh(hass)
     assert aioclient_mock.call_count == calls
+
+    # Tried again after a quarter of an hour, not only after six hours.
+    freezer.tick(timedelta(minutes=16))
+    await cache.async_ensure_fresh(hass)
+    assert caplog.text.count("Fetching charging price data failed") == 1  # one log entry per outage
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(LOCATIONS_URL, text=ocpi_answer(PRICED))
+    aioclient_mock.get(STATUS_URL, text=ocpi_answer([]))
+    aioclient_mock.get(TARIFFS_URL, text=ocpi_answer(TARIFFS))
+    freezer.tick(timedelta(minutes=16))
+    await cache.async_ensure_fresh(hass)
+    assert cache.lookup("CH*AAA*E1*1") == "0.48 CHF/kWh"
 
 
 def test_a_site_shows_its_lowest_price_per_kwh() -> None:

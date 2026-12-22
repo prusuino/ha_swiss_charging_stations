@@ -284,6 +284,15 @@ const KNOWN_PLUG_TYPES = [
   "Type J Swiss Standard",
 ];
 
+/* The charge points of a site with the number of their sensors ("Charge
+ * Point n"), in that order. A charge point that joined later has a number
+ * after the others, whatever its place in the list. */
+function numbered(connectors) {
+  return connectors
+    .map((c, i) => ({ c, num: Number(c.number) || i + 1 }))
+    .sort((a, b) => a.num - b.num);
+}
+
 class SwissChargingStationsCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = config;
@@ -456,13 +465,15 @@ class SwissChargingStationsCard extends HTMLElement {
    * own entity ID (entries from before the per-entry tag, renamed
    * entities), so they are looked up through the device. Where two match
    * one number (a leftover beside the live one), the one with a state
-   * wins. Null when there is none - the tile then shows no "for 25 min". */
-  _connectorEntity(num) {
+   * wins. The sensors name their charge point (attribute evse_id); that
+   * decides, whatever number the entity ID carries. Null when there is
+   * none - the tile then shows no "for 25 min". */
+  _connectorEntity(num, evseId) {
     const registry = this._hass.entities;
     const site = registry && registry[this._config.entity];
     if (!site || !site.device_id) {
       const id = `${this._config.entity}_connector_${num}_status`;
-      return this._usable(id) ? id : null;
+      return this._usable(id) && this._isSensorOf(id, evseId) ? id : null;
     }
     if (this._connectorsOf !== registry || this._connectorsFor !== this._config.entity) {
       this._connectorsOf = registry;
@@ -472,9 +483,23 @@ class SwissChargingStationsCard extends HTMLElement {
         if (entry.device_id !== site.device_id) continue;
         const match = /_connector_(\d+)_status$/.exec(entry.entity_id);
         if (match) (this._connectors[match[1]] = this._connectors[match[1]] || []).push(entry.entity_id);
+        (this._connectors.all = this._connectors.all || []).push(entry.entity_id);
       }
     }
-    return (this._connectors[String(num)] || []).find((id) => this._usable(id)) || null;
+    const own = (this._connectors.all || []).find(
+      (id) => this._usable(id) && evseId && this._hass.states[id].attributes?.evse_id === evseId
+    );
+    return (
+      own ||
+      (this._connectors[String(num)] || []).find((id) => this._usable(id) && this._isSensorOf(id, evseId)) ||
+      null
+    );
+  }
+
+  /* False for a sensor that names another charge point as its own. */
+  _isSensorOf(entityId, evseId) {
+    const own = this._hass.states[entityId].attributes?.evse_id;
+    return !own || !evseId || own === evseId;
   }
 
   _usable(entityId) {
@@ -486,7 +511,7 @@ class SwissChargingStationsCard extends HTMLElement {
    * number of free points for the bars, and the status of every charge
    * point for "occupied for". Runs beside the rendering; a failure (no
    * recorder, no rights) just leaves the card without bars. */
-  _loadHistory(stateObj, isSite, count) {
+  _loadHistory(stateObj, isSite, connectors) {
     if (this._config.trend === false || !this._hass.callWS) return;
     const now = Date.now();
     if (this._historyFor === this._config.entity && now - (this._historyAt || 0) < HISTORY_REFRESH_MS) {
@@ -497,8 +522,8 @@ class SwissChargingStationsCard extends HTMLElement {
     this._historyAt = now;
     const ids = [this._config.entity];
     if (isSite) {
-      for (let num = 1; num <= count; num += 1) {
-        const id = this._connectorEntity(num);
+      for (const { c, num } of numbered(connectors)) {
+        const id = this._connectorEntity(num, c.evse_id);
         if (id) ids.push(id);
       }
     }
@@ -690,7 +715,7 @@ class SwissChargingStationsCard extends HTMLElement {
     // filter, and with the same fallback when it matches nothing.
     const minPower = Number(this._config.min_power) > 0 ? Number(this._config.min_power) : 0;
 
-    this._loadHistory(stateObj, isSite, isSite ? attrs.connectors.length : 0);
+    this._loadHistory(stateObj, isSite, isSite ? attrs.connectors : []);
     const history =
       this._history && this._historyFor === this._config.entity ? this._history.rows : {};
     let trendTotal = 1;
@@ -699,7 +724,7 @@ class SwissChargingStationsCard extends HTMLElement {
     let badge = "";
     let badgeClass = "";
     if (isSite) {
-      let shown = attrs.connectors.map((c, i) => ({ c, num: i + 1 }));
+      let shown = numbered(attrs.connectors);
       if (visiblePlugs) {
         const filtered = shown.filter(({ c }) => plugMatch(c.plug_types));
         if (filtered.length) shown = filtered;
@@ -741,7 +766,7 @@ class SwissChargingStationsCard extends HTMLElement {
       boxes = shown.map(({ c, num }) => {
         let since = "";
         if (!siteClosed && SINCE_STATUSES.includes(c.status_raw)) {
-          const id = this._connectorEntity(num);
+          const id = this._connectorEntity(num, c.evse_id);
           if (id) {
             const rows = (history[id] || []).map((row) => ({
               t: row.t,

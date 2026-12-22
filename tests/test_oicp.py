@@ -133,7 +133,9 @@ async def test_a_failing_wfs_is_replaced_by_the_files(hass: HomeAssistant, aiocl
 
     station = await coordinator.async_fetch_station_by_id(hass, "CH*BBB*E9*1")
     assert station["status"] == "OutOfService"
-    assert await coordinator.async_fetch_station_by_id(hass, "CH*XXX*NONE") is None
+    # Not in the files, and the new API, which may list it, cannot be read.
+    with pytest.raises(ConnectionError):
+        await coordinator.async_fetch_station_by_id(hass, "CH*XXX*NONE")
     site = await coordinator.async_fetch_station_location(hass, "SITE-1")
     assert set(site) == {"CH*AAA*E1*1", "CH*AAA*E1*2"}
     both = await coordinator.async_fetch_stations_by_evse_ids(hass, ["CH*AAA*E1*2", "CH*BBB*E9*1", "CH*XXX*NONE"])

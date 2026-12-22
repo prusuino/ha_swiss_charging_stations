@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -168,6 +169,13 @@ def previous_source_delivers(hass: HomeAssistant) -> bool:
     return get_oicp_cache(hass).delivering
 
 
+def _need_the_api(ocpi: OcpiCache) -> None:
+    """Raises while the new API cannot be read: whether it lists a charge
+    point or a site is then not known, and "not listed" would be wrong."""
+    if not ocpi.usable():
+        raise ConnectionError("the new API of ich-tanke-strom.ch does not deliver data")
+
+
 def _need_a_source(features: list[dict] | None, ocpi: OcpiCache) -> list[dict]:
     """The features to go on with; raises when no source delivered at all."""
     if features is not None:
@@ -257,6 +265,7 @@ async def async_fetch_station_by_id(hass: HomeAssistant, evse_id: str) -> dict |
     features = _need_a_source(features, ocpi)
     if not features:
         # A charge point only the new API lists.
+        _need_the_api(ocpi)
         return ocpi.station_by_evse_id(evse_id)
     station = _parse_station(features[0])
     if station is not None:
@@ -294,6 +303,8 @@ async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[s
             station = ocpi.station_by_evse_id(evse_id)
             if station is not None:
                 stations[station["evse_id"]] = station
+    if not stations:
+        _need_the_api(ocpi)
     return stations
 
 
@@ -304,6 +315,7 @@ async def async_fetch_station_location(hass: HomeAssistant, charging_station_id:
     ocpi = await _ocpi(hass)
     if charging_station_id.startswith("ocpi:"):
         # A site only the new API lists.
+        _need_the_api(ocpi)
         return ocpi.stations_of_site(charging_station_id)
     escaped_id = charging_station_id.replace("'", "''")  # CQL string-literal escaping
     params = {
@@ -466,16 +478,17 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
     Europe/Zurich regardless of the HA instance's timezone. Returns None
     when no schedule data is present (24h sites leave OpeningTimes empty) —
     callers must treat that as "unknown", not "closed". A weekday absent
-    from a non-empty schedule counts as closed on that day.
+    from a non-empty schedule counts as closed on that day, except for the
+    hours after midnight of a period that began the evening before.
     """
     if not opening_times:
         return None
     try:
         now = now or datetime.now(ZoneInfo("Europe/Zurich"))
-        weekday = now.strftime("%A")
+        today, yesterday = API_WEEKDAYS[now.weekday()], API_WEEKDAYS[now.weekday() - 1]
         minutes = now.hour * 60 + now.minute
         for entry in opening_times:
-            if not isinstance(entry, dict) or entry.get("on") != weekday:
+            if not isinstance(entry, dict) or entry.get("on") not in (today, yesterday):
                 continue
             for period in _as_list(entry.get("Period")):
                 if not isinstance(period, dict):
@@ -484,11 +497,15 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
                 end = _parse_hhmm(period.get("end"))
                 if begin is None or end is None:
                     continue
-                if begin <= end:
-                    if begin <= minutes < end:
+                if end == 0:
+                    end = 24 * 60  # "00:00" as an end is the midnight after, not the one before
+                # An overnight period (e.g. 22:00-06:00) belongs to the day it
+                # begins on: its hours after midnight are the next day's.
+                overnight = begin > end
+                if entry["on"] == today:
+                    if begin <= minutes and (overnight or minutes < end):
                         return True
-                # Overnight period (e.g. 22:00-06:00) wraps past midnight
-                elif minutes >= begin or minutes < end:
+                elif overnight and minutes < end:
                     return True
         return False
     except Exception:  # noqa: BLE001 - malformed schedule data must never break a refresh
@@ -812,6 +829,10 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
         return station
 
 
+# The number of a charge point in the entity id of its status sensor.
+_CONNECTOR_NUMBER = re.compile(r"_connector_(\d+)_status$")
+
+
 class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
     """Fetches every charge point at a single pinned physical site by its
     ChargingStationId — independent of any search location or radius."""
@@ -825,6 +846,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         )
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
+        self._numbers: dict[str, int] = {}
 
     async def _async_update_data(self) -> dict:
         location_id = self._entry.data[CONF_STATION_LOCATION_ID]
@@ -872,12 +894,39 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         A site pinned by its ChargingStationId stores no EvseIDs, and the
         new API does not know the ids of the previous source's sites: its
         charge points are the only way to find the site there."""
+        return sorted(self._registered_status_sensors())
+
+    def _registered_status_sensors(self) -> dict[str, str]:
+        """EvseID -> entity id of the status sensors of this site's charge
+        points, those included that are not in the data at the moment."""
         prefix, suffix = f"{self._entry.entry_id}_", "_status"
-        ids = []
+        sensors = {}
         for entity in er.async_entries_for_config_entry(er.async_get(self.hass), self._entry.entry_id):
             unique_id = entity.unique_id
             if entity.domain == "sensor" and unique_id.startswith(prefix) and unique_id.endswith(suffix):
                 evse_id = unique_id[len(prefix):-len(suffix)]
                 if evse_id and evse_id != "site":
-                    ids.append(evse_id)
-        return sorted(ids)
+                    sensors[evse_id] = entity.entity_id
+        return sensors
+
+    def connector_numbers(self, connectors: dict[str, dict]) -> dict[str, int]:
+        """The number of each charge point ("Charge Point n"), given once and
+        never to another one. A charge point keeps the number in the entity id
+        its status sensor is registered under. The others are numbered by
+        sorted EvseID; where that number is taken, because the site has grown
+        since, the charge point gets the next one after the highest."""
+        if not connectors.keys() <= self._numbers.keys():
+            registered = self._registered_status_sensors()
+            for evse_id, entity_id in sorted(registered.items()):
+                match = _CONNECTOR_NUMBER.search(entity_id)
+                if match and evse_id not in self._numbers and int(match[1]) not in self._numbers.values():
+                    self._numbers[evse_id] = int(match[1])
+            # Registered under an entity id without a number of its own
+            # (renamed, or numbered twice by an earlier version) first, so
+            # that a new charge point does not take their place.
+            for ordered in (sorted(registered), sorted(connectors)):
+                for position, evse_id in enumerate(ordered, 1):
+                    if evse_id not in self._numbers:
+                        taken = self._numbers.values()
+                        self._numbers[evse_id] = position if position not in taken else max(taken) + 1
+        return self._numbers

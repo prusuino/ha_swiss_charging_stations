@@ -71,6 +71,21 @@ def test_opening_hours():
     assert is_open_now([], monday_noon) is None  # no schedule: unknown, not closed
     overnight = [{"on": "Monday", "Period": [{"begin": "22:00", "end": "06:00"}]}]
     assert is_open_now(overnight, datetime(2026, 11, 9, 23, 30, tzinfo=ZURICH)) is True
+    # The hours after midnight belong to the evening before.
+    friday_night = [{"on": "Friday", "Period": [{"begin": "22:00", "end": "06:00"}]}]
+    assert is_open_now(friday_night, datetime(2026, 11, 13, 3, 0, tzinfo=ZURICH)) is False  # Friday, 03:00
+    assert is_open_now(friday_night, datetime(2026, 11, 13, 22, 0, tzinfo=ZURICH)) is True
+    assert is_open_now(friday_night, datetime(2026, 11, 14, 3, 0, tzinfo=ZURICH)) is True  # Saturday, 03:00
+    assert is_open_now(friday_night, datetime(2026, 11, 14, 6, 0, tzinfo=ZURICH)) is False
+    sunday_night = [{"on": "Sunday", "Period": [{"begin": "22:00", "end": "06:00"}]}]
+    assert is_open_now(sunday_night, datetime(2026, 11, 9, 3, 0, tzinfo=ZURICH)) is True  # Monday, 03:00
+    # "00:00" as an end is the midnight after.
+    all_day = [{"on": "Monday", "Period": [{"begin": "00:00", "end": "00:00"}]}]
+    assert is_open_now(all_day, monday_noon) is True
+    assert is_open_now(all_day, datetime(2026, 11, 10, 0, 0, tzinfo=ZURICH)) is False
+    until_midnight = [{"on": "Monday", "Period": [{"begin": "08:00", "end": "00:00"}]}]
+    assert is_open_now(until_midnight, datetime(2026, 11, 9, 23, 59, tzinfo=ZURICH)) is True
+    assert is_open_now(until_midnight, datetime(2026, 11, 9, 7, 0, tzinfo=ZURICH)) is False
     assert weekly_opening_periods(HOURS) == {0: ["07:30–20:00"], 5: ["08:00–17:00"]}
     assert is_closed_all_day_today({"opening_times": HOURS}, datetime(2026, 11, 8, 12, 0, tzinfo=ZURICH)) is True
     assert is_closed_all_day_today({"opening_times": HOURS, "open_24h": True}, datetime(2026, 11, 8, 12, 0, tzinfo=ZURICH)) is False
