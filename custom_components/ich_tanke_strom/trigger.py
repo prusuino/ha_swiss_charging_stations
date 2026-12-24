@@ -13,12 +13,17 @@ version the module still imports, but offers no triggers.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.trigger import EntityTargetStateTriggerBase, NotTriggeredReasonReporter, TriggerConfig
 
 try:
     from homeassistant.helpers.automation import DomainSpec
@@ -28,7 +33,7 @@ try:
         make_entity_target_state_trigger,
     )
 except ImportError:  # Home Assistant before 2026.10: no trigger platform API
-    TRIGGERS: dict = {}
+    TRIGGERS: dict[str, type[Trigger]] = {}
 else:
     # The derived status lives in the site_status attribute of the favorite
     # sensors (status sensor of a charge point, available-count sensor of a
@@ -53,7 +58,14 @@ else:
 
     _GAP = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
-    class _AcrossGaps:
+    # Mixed into the core's target-state triggers; the type checker sees
+    # their base here, at run time it is a plain class.
+    if TYPE_CHECKING:
+        _TargetStateBase = EntityTargetStateTriggerBase
+    else:
+        _TargetStateBase = object
+
+    class _AcrossGaps(_TargetStateBase):
         """Lets a target-state trigger see a change that follows a gap.
 
         The core skips every change out of "unavailable" or "unknown". While
@@ -73,7 +85,7 @@ else:
         _excluded_from_states = frozenset()
         _fire_without_history = False
 
-        def __init__(self, hass: HomeAssistant, config) -> None:
+        def __init__(self, hass: HomeAssistant, config: TriggerConfig) -> None:
             super().__init__(hass, config)
             self._last_state: dict[str, str] = {}
             self._previous_state: dict[str, str | None] = {}
@@ -88,47 +100,49 @@ else:
                     self._last_state[entity_id] = self._get_tracked_value(state)
             return kept
 
-        def is_valid_state(self, state, report_not_triggered) -> bool:
+        def is_valid_state(self, state: State, report_not_triggered: NotTriggeredReasonReporter) -> bool:
             self._previous_state[state.entity_id] = self._last_state.get(state.entity_id)
             self._last_state[state.entity_id] = self._get_tracked_value(state)
-            return super().is_valid_state(state, report_not_triggered)
+            result: bool = super().is_valid_state(state, report_not_triggered)
+            return result
 
-        def is_valid_transition(self, from_state, to_state) -> bool:
+        def is_valid_transition(self, from_state: State, to_state: State) -> bool:
             if from_state.state not in _GAP:
-                return super().is_valid_transition(from_state, to_state)
+                result: bool = super().is_valid_transition(from_state, to_state)
+                return result
             before = self._previous_state.get(to_state.entity_id)
             if before is None:
                 return self._fire_without_history
             return before not in self._to_states
 
-    class _FavoriteBecameAvailable(_AcrossGaps, make_entity_target_state_trigger(SITE_STATUS_SPECS, "available")):
+    class _FavoriteBecameAvailable(_AcrossGaps, make_entity_target_state_trigger(SITE_STATUS_SPECS, "available")):  # type: ignore[misc]
         """A favorite charge point or site becomes available; after an outage
         when it was not available before it."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
             return _own_entities(self._hass, super().entity_filter(entities), ("_status", "_available"))
 
-    class _FavoriteBecameOccupied(_AcrossGaps, make_entity_target_state_trigger(SITE_STATUS_SPECS, "occupied")):
+    class _FavoriteBecameOccupied(_AcrossGaps, make_entity_target_state_trigger(SITE_STATUS_SPECS, "occupied")):  # type: ignore[misc]
         """A favorite charge point or site becomes occupied; after an outage
         when it was not occupied before it."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
             return _own_entities(self._hass, super().entity_filter(entities), ("_status", "_available"))
 
-    class _AvailableCountCrossed(make_entity_numerical_state_crossed_threshold_trigger(COUNT_SPECS, None)):
+    class _AvailableCountCrossed(make_entity_numerical_state_crossed_threshold_trigger(COUNT_SPECS, None)):  # type: ignore[misc]
         """The number of available charge points of a radius overview, a
         plug type or a site crosses the configured threshold."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
             return _own_entities(self._hass, super().entity_filter(entities), ("_free", "_available"))
 
-    TRIGGERS: dict[str, type[Trigger]] = {
+    TRIGGERS = {
         "favorite_became_available": _FavoriteBecameAvailable,
         "favorite_became_occupied": _FavoriteBecameOccupied,
         "available_count_crossed_threshold": _AvailableCountCrossed,
     }
 
 
-async def async_get_triggers(hass: HomeAssistant) -> dict:
+async def async_get_triggers(hass: HomeAssistant) -> dict[str, type[Trigger]]:
     """Return the triggers of this integration."""
     return TRIGGERS

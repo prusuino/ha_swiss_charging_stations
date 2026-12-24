@@ -18,6 +18,7 @@ tracked via its sensors instead.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.geo_location import GeolocationEvent
 from homeassistant.config_entries import ConfigEntry
@@ -167,7 +168,7 @@ class ChargingSiteEvent(GeolocationEvent):
         coordinator: IchTankeStromCoordinator,
         entry_id: str,
         location_id: str,
-        location: dict,
+        location: dict[str, Any],
     ) -> None:
         self._hass_ref = hass
         self._coordinator = coordinator
@@ -186,7 +187,7 @@ class ChargingSiteEvent(GeolocationEvent):
         self._attr_distance = location.get("distance_km")
 
     @callback
-    def update_location(self, location: dict) -> None:
+    def update_location(self, location: dict[str, Any]) -> None:
         """Refresh availability/attributes in place on a coordinator update,
         so the map label stays current without recreating the entity."""
         self._location = location
@@ -205,7 +206,7 @@ class ChargingSiteEvent(GeolocationEvent):
         return self._coordinator.last_update_success
 
     @staticmethod
-    def _max_power_kw(location: dict) -> float:
+    def _max_power_kw(location: dict[str, Any]) -> float:
         return max(
             ((c.get("power_kw") or 0) for c in location.get("connectors", {}).values()),
             default=0,
@@ -219,7 +220,7 @@ class ChargingSiteEvent(GeolocationEvent):
         location = self._location
         connectors = location.get("connectors", {})
         if len(connectors) <= 1:
-            only = next(iter(connectors.values()), {})
+            only: dict[str, Any] = next(iter(connectors.values()), {})
             if only.get("status") == "OutOfService" and not location.get("open_24h"):
                 return localized_site_status("closed", self._hass_ref)
             return localized_status(only.get("status"), self._hass_ref)
@@ -238,7 +239,7 @@ class ChargingSiteEvent(GeolocationEvent):
         )
 
     @property
-    def icon(self):
+    def icon(self) -> str | None:
         if self._location.get("count_available", 0) > 0:
             return icon_for_status("Available")
         connectors = self._location.get("connectors", {})
@@ -250,7 +251,7 @@ class ChargingSiteEvent(GeolocationEvent):
         return icon_for_status(None)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         location = self._location
         connectors = location.get("connectors", {})
         plug_types = sorted({p for c in connectors.values() for p in (c.get("plugs") or [])})

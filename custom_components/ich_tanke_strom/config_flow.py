@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.core import callback
@@ -23,6 +22,11 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
 )
+
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
 
 # Whether the entry's update listener reloads the entry on a change (then a
 # reconfigure must not reload again, see _finish).
@@ -90,22 +94,22 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         return IchTankeStromOptionsFlow()
 
     def __init__(self) -> None:
-        self._favorite_candidates: dict[str, dict] = {}
+        self._favorite_candidates: dict[str, dict[str, Any]] = {}
         self._entry: ConfigEntry | None = None
         # Carried between favorite -> favorite_scope when an entered EvseID
         # turns out to sit at a multi-connector site.
-        self._pending_station: dict | None = None
-        self._pending_site: dict | None = None
+        self._pending_station: dict[str, Any] | None = None
+        self._pending_site: dict[str, Any] | None = None
         self._pending_name: str | None = None
         # Carried between favorite -> favorite_confirm (ID path): exactly one
         # of these is set — a single resolved connector, or a site id whose
         # connectors sit in _favorite_candidates.
-        self._confirm_station: dict | None = None
+        self._confirm_station: dict[str, Any] | None = None
         self._confirm_location_id: str | None = None
 
     # ------------------------------------------------------------ reconfigure
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change the entry with the same steps as its setup. The entry
         keeps its id, so its entities keep their ids and history; the
         entities of a station or location that is no longer selected are
@@ -127,7 +131,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._entry is None or self.unique_id != self._entry.unique_id:
             self._abort_if_unique_id_configured()
 
-    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None):
+    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Create the entry, or update the one being reconfigured in place."""
         if self._entry is None:
             if options is not None:
@@ -156,7 +160,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reconfigure_successful")
 
-    def _reconfigured_options(self, entry, options: dict[str, Any] | None) -> dict[str, Any]:
+    def _reconfigured_options(self, entry: ConfigEntry, options: dict[str, Any] | None) -> dict[str, Any]:
         """The options to keep on a reconfigure: the user's current ones."""
         return dict(entry.options)
 
@@ -191,7 +195,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(f"radius_{round(lat, 2)}_{round(lon, 2)}_{radius}")
             self._abort_if_taken()
 
-            return self._finish(
+            result: ConfigFlowResult = self._finish(
                 title=t("device_name", self.hass, radius=radius),
                 data={
                     CONF_ENTRY_TYPE: ENTRY_TYPE_RADIUS,
@@ -200,6 +204,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_RADIUS_KM: radius,
                 },
             )
+            return result
 
         schema = vol.Schema(
             {
@@ -372,7 +377,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
             name = user_input.get(CONF_FAVORITE_NAME)
             if self._confirm_station is not None:
                 return await self._create_favorite_entry(self._confirm_station, name)
-            return await self._create_favorite_location_entry(self._confirm_location_id, name)
+            return await self._create_favorite_location_entry(self._confirm_location_id or "", name)
 
         if self._confirm_station is not None:
             station = self._confirm_station
@@ -384,7 +389,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
                 name=" · ".join(desc_parts),
             )
         else:
-            location = group_by_location(self._favorite_candidates).get(self._confirm_location_id) or {}
+            location = group_by_location(self._favorite_candidates).get(self._confirm_location_id or "") or {}
             site_parts = [p for p in [location.get("station_name"), location.get("street"), location.get("city")] if p]
             what = t(
                 "favorite_confirm_site",
@@ -444,7 +449,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"count": str(len(connector_options))},
         )
 
-    async def _create_favorite_entry(self, station: dict, custom_name: str | None) -> ConfigFlowResult:
+    async def _create_favorite_entry(self, station: dict[str, Any], custom_name: str | None) -> ConfigFlowResult:
         evse_id = station.get("evse_id")
         if not evse_id:
             return self.async_show_form(
@@ -465,7 +470,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
 
         custom_name = (custom_name or "").strip()
         name = custom_name or station.get("station_name") or station.get("city") or evse_id
-        return self._finish(
+        result: ConfigFlowResult = self._finish(
             title=t("favorite_device_name", self.hass, name=name),
             data={
                 CONF_ENTRY_TYPE: ENTRY_TYPE_FAVORITE,
@@ -473,6 +478,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_FAVORITE_NAME: custom_name or None,
             },
         )
+        return result
 
     async def _create_favorite_location_entry(self, location_id: str, custom_name: str | None) -> ConfigFlowResult:
         location = group_by_location(self._favorite_candidates).get(location_id)
@@ -483,7 +489,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         custom_name = (custom_name or "").strip()
         fallback = (location.get("station_name") or location.get("city") or location_id) if location else location_id
         name = custom_name or fallback
-        data = {
+        data: dict[str, Any] = {
             CONF_ENTRY_TYPE: ENTRY_TYPE_FAVORITE_LOCATION,
             CONF_STATION_LOCATION_ID: location_id,
             CONF_FAVORITE_NAME: custom_name or None,
@@ -492,10 +498,11 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
             # No real ChargingStationId covers this site (see group_by_location) —
             # pin the member EvseIDs so the coordinator can re-fetch it later.
             data[CONF_STATION_LOCATION_EVSE_IDS] = sorted(location["connectors"])
-        return self._finish(
+        result: ConfigFlowResult = self._finish(
             title=t("favorite_location_device_name", self.hass, name=name),
             data=data,
         )
+        return result
 
 
 class IchTankeStromOptionsFlow(OptionsFlow):

@@ -37,6 +37,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 
@@ -76,7 +77,7 @@ def _number(text: str) -> float:
     return float(text.replace(",", "."))
 
 
-def _after_minutes(match: re.Match | None) -> int | None:
+def _after_minutes(match: re.Match[str] | None) -> int | None:
     if not match or not match.group(2):
         return None
     return round(_number(match.group(2)) * (60 if match.group(3).lower() == "h" else 1))
@@ -111,14 +112,14 @@ def energy_price(text: str | None) -> float | None:
     return price_parts(text)["per_kwh"]
 
 
-def _number_or_none(value) -> float | None:
+def _number_or_none(value: Any) -> float | None:
     try:
         return float(value)
     except (TypeError, ValueError):
         return None
 
 
-def _applies_now(restrictions: dict | None, now: datetime) -> bool:
+def _applies_now(restrictions: dict[str, Any] | None, now: datetime) -> bool:
     """True when a tariff element applies at this moment to a session that
     is just starting. An element limited to a minimum power or current is one
     tier of a tariff by charging speed; which tier a car reaches is not known
@@ -141,7 +142,7 @@ def _applies_now(restrictions: dict | None, now: datetime) -> bool:
     return not (r.get("end_date") and day >= str(r["end_date"]))
 
 
-def _from_start(restrictions: dict | None) -> bool:
+def _from_start(restrictions: dict[str, Any] | None) -> bool:
     """False for an element that only applies later in a session."""
     r = restrictions or {}
     return not (_number_or_none(r.get("min_duration")) or 0) > 0 and not (_number_or_none(r.get("min_kwh")) or 0) > 1
@@ -155,7 +156,7 @@ def _after_text(seconds: float) -> str:
     return f" (> {minutes // 60}h)" if minutes % 60 == 0 else f" (> {minutes} min)"
 
 
-def tariff_text(tariff: dict, now: datetime | None = None) -> str | None:
+def tariff_text(tariff: dict[str, Any], now: datetime | None = None) -> str | None:
     """The price of an ad-hoc tariff as a driver pays it right now, e.g.
     "0.48 CHF/kWh + 0.50 CHF/Min (> 1h) + 1 CHF/charge + parking 0.10 CHF/Min".
     None when the tariff is not in Swiss francs, not valid now or names no
@@ -225,8 +226,8 @@ class PriceCache:
 
     def __init__(self) -> None:
         # (country code, party id, tariff id) -> ad-hoc tariff
-        self._tariffs: dict[tuple, dict] = {}
-        self._texts: dict[tuple, tuple[int, str | None]] = {}
+        self._tariffs: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._texts: dict[tuple[Any, ...], tuple[int, str | None]] = {}
         self._ocpi: OcpiCache | None = None
         self._fetched_at: datetime | None = None
         self._failed_at: datetime | None = None
@@ -250,7 +251,7 @@ class PriceCache:
             try:
                 # The connectors that name the tariffs come with the locations.
                 await self._ocpi.async_ensure_fresh(hass)
-                tariffs: dict[tuple, dict] = {}
+                tariffs: dict[tuple[Any, ...], dict[str, Any]] = {}
                 url: str | None = TARIFFS_URL
                 for _ in range(MAX_PAGES):
                     if not url:
@@ -270,7 +271,7 @@ class PriceCache:
                     _LOGGER.warning("Fetching charging price data failed; prices unavailable", exc_info=True)
                 self._failed_at = datetime.now()
 
-    def _text(self, key: tuple, now: datetime) -> str | None:
+    def _text(self, key: tuple[Any, ...], now: datetime) -> str | None:
         bucket = int(now.timestamp() // (_TEXT_MINUTES * 60))
         kept = self._texts.get(key)
         if kept is None or kept[0] != bucket:
@@ -296,10 +297,11 @@ class PriceCache:
 def get_price_cache(hass: HomeAssistant) -> PriceCache:
     if _DATA_KEY not in hass.data:
         hass.data[_DATA_KEY] = PriceCache()
-    return hass.data[_DATA_KEY]
+    result: PriceCache = hass.data[_DATA_KEY]
+    return result
 
 
-def annotate_prices(cache: PriceCache, stations: dict[str, dict]) -> None:
+def annotate_prices(cache: PriceCache, stations: dict[str, dict[str, Any]]) -> None:
     """Attach a `price` key to every station dict (None when unknown)."""
     for station in stations.values():
         station["price"] = cache.lookup(station.get("evse_id"), station.get("charging_station_id"))

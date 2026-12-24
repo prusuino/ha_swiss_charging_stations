@@ -14,8 +14,12 @@ import hashlib
 import logging
 import math
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from typing import Any
+
+from aiohttp import ClientTimeout
 
 import aiohttp
 
@@ -49,7 +53,7 @@ from .const import (
     WFS_URL,
 )
 from .ocpi import OcpiCache, get_ocpi_cache
-from .oicp import get_oicp_cache
+from .oicp import OicpCache, get_oicp_cache
 from .prices import annotate_prices, energy_price, get_price_cache
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,13 +68,13 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def _as_list(value) -> list:
+def _as_list(value: Any) -> list[Any]:
     if value is None:
         return []
     return value if isinstance(value, list) else [value]
 
 
-def _parse_station(feature: dict, lat: float | None = None, lon: float | None = None) -> dict | None:
+def _parse_station(feature: dict[str, Any], lat: float | None = None, lon: float | None = None) -> dict[str, Any] | None:
     props = feature.get("properties", {})
     geom = feature.get("geometry", {})
     coords = geom.get("coordinates")
@@ -124,7 +128,7 @@ def _parse_station(feature: dict, lat: float | None = None, lon: float | None = 
 _WFS_ERRORS = (aiohttp.ClientError, TimeoutError, OSError, ValueError)
 
 
-async def _wfs_features(hass: HomeAssistant, params: dict, timeout: int) -> list[dict] | None:
+async def _wfs_features(hass: HomeAssistant, params: dict[str, Any], timeout: int) -> list[dict[str, Any]] | None:
     """Features from the WFS, or None when it failed or is resting after a
     failure; the caller then answers from the OICP files (see oicp.py)."""
     cache = get_oicp_cache(hass)
@@ -132,7 +136,7 @@ async def _wfs_features(hass: HomeAssistant, params: dict, timeout: int) -> list
         return None
     session = async_get_clientsession(hass)
     try:
-        async with session.get(WFS_URL, params=params, timeout=timeout) as resp:
+        async with session.get(WFS_URL, params=params, timeout=ClientTimeout(total=timeout)) as resp:
             resp.raise_for_status()
             data = await resp.json(content_type=None)
         features = data.get("features")
@@ -145,7 +149,7 @@ async def _wfs_features(hass: HomeAssistant, params: dict, timeout: int) -> list
     return features
 
 
-async def _previous_features(hass: HomeAssistant, params: dict, timeout: int, from_files) -> list[dict] | None:
+async def _previous_features(hass: HomeAssistant, params: dict[str, Any], timeout: int, from_files: Callable[[OicpCache], list[dict[str, Any]]]) -> list[dict[str, Any]] | None:
     """Features of the previous source: from the WFS, else from the OICP
     files through `from_files(cache)`. None when neither delivers; the
     caller then goes on with the new API alone."""
@@ -159,7 +163,8 @@ async def _previous_features(hass: HomeAssistant, params: dict, timeout: int, fr
         cache.files_failed(err)
         return None
     cache.files_ok()
-    return from_files(cache)
+    result: list[dict[str, Any]] | None = from_files(cache)
+    return result
 
 
 def previous_source_delivers(hass: HomeAssistant) -> bool:
@@ -176,7 +181,7 @@ def _need_the_api(ocpi: OcpiCache) -> None:
         raise ConnectionError("the new API of ich-tanke-strom.ch does not deliver data")
 
 
-def _need_a_source(features: list[dict] | None, ocpi: OcpiCache) -> list[dict]:
+def _need_a_source(features: list[dict[str, Any]] | None, ocpi: OcpiCache) -> list[dict[str, Any]]:
     """The features to go on with; raises when no source delivered at all."""
     if features is not None:
         return features
@@ -193,7 +198,7 @@ async def _ocpi(hass: HomeAssistant) -> OcpiCache:
     return cache
 
 
-async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radius_km: float) -> dict[str, dict]:
+async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radius_km: float) -> dict[str, dict[str, Any]]:
     lat_delta = radius_km / KM_PER_DEGREE
     lon_delta = radius_km / (KM_PER_DEGREE * max(0.1, math.cos(math.radians(lat))))
     bbox = f"{lon - lon_delta},{lat - lat_delta},{lon + lon_delta},{lat + lat_delta}"
@@ -221,7 +226,7 @@ async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radi
     ocpi = await _ocpi(hass)
     features = _need_a_source(features, ocpi)
 
-    stations: dict[str, dict] = {}
+    stations: dict[str, dict[str, Any]] = {}
     for feature in features:
         try:
             station = _parse_station(feature, lat, lon)
@@ -244,7 +249,7 @@ async def async_fetch_stations(hass: HomeAssistant, lat: float, lon: float, radi
     return stations
 
 
-async def async_fetch_station_by_id(hass: HomeAssistant, evse_id: str) -> dict | None:
+async def async_fetch_station_by_id(hass: HomeAssistant, evse_id: str) -> dict[str, Any] | None:
     """Fetch a single station's current data by its EvseID — the stable,
     human/QR-code-facing identifier printed on the charger itself and shown
     on ich-tanke-strom.ch, as opposed to the opaque WFS feature id used to
@@ -273,7 +278,7 @@ async def async_fetch_station_by_id(hass: HomeAssistant, evse_id: str) -> dict |
     return station
 
 
-async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[str]) -> dict[str, dict]:
+async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[str]) -> dict[str, dict[str, Any]]:
     """Fetch specific connectors by their EvseIDs. Used to refresh a location
     favorite whose group was formed via the address fallback in
     group_by_location, where no single ChargingStationId covers the whole
@@ -291,7 +296,7 @@ async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[s
     features = await _previous_features(hass, params, 30, lambda files: files.features_by_evse_ids(evse_ids))
     ocpi = await _ocpi(hass)
     features = _need_a_source(features, ocpi)
-    stations: dict[str, dict] = {}
+    stations: dict[str, dict[str, Any]] = {}
     for feature in features:
         station = _parse_station(feature)
         if station is None or not station.get("evse_id"):
@@ -308,7 +313,7 @@ async def async_fetch_stations_by_evse_ids(hass: HomeAssistant, evse_ids: list[s
     return stations
 
 
-async def async_fetch_station_location(hass: HomeAssistant, charging_station_id: str) -> dict[str, dict]:
+async def async_fetch_station_location(hass: HomeAssistant, charging_station_id: str) -> dict[str, dict[str, Any]]:
     """Fetch every charge point (EVSE) sharing the given ChargingStationId —
     i.e. every connector at one physical site. Returns a dict keyed by
     evse_id, empty if the location no longer has any connectors."""
@@ -330,7 +335,7 @@ async def async_fetch_station_location(hass: HomeAssistant, charging_station_id:
         hass, params, 30, lambda files: files.features_by_station_id(charging_station_id)
     )
     features = _need_a_source(features, ocpi)
-    stations: dict[str, dict] = {}
+    stations: dict[str, dict[str, Any]] = {}
     for feature in features:
         station = _parse_station(feature)
         if station is None or not station.get("evse_id"):
@@ -343,7 +348,7 @@ async def async_fetch_station_location(hass: HomeAssistant, charging_station_id:
 SITE_RESOLVE_RADIUS_KM = 0.3
 
 
-async def async_resolve_site(hass: HomeAssistant, station: dict) -> dict | None:
+async def async_resolve_site(hass: HomeAssistant, station: dict[str, Any]) -> dict[str, Any] | None:
     """Expand one resolved connector to its full physical site.
 
     A direct EvseID or ChargingStationId lookup can under-count a site:
@@ -373,14 +378,14 @@ def _address_key(street: str | None, postal_code: str | None, city: str | None) 
     return "|".join(parts)
 
 
-def lowest_price(prices) -> str | None:
+def lowest_price(prices: Any) -> str | None:
     """The price text with the lowest price per kWh; a text that names no
     price per kWh comes last."""
     priced = [text for text in prices if isinstance(text, str) and text]
     return min(priced, key=lambda text: (energy_price(text) is None, energy_price(text) or 0), default=None)
 
 
-def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
+def group_by_location(stations: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Group EVSE-level station dicts by their physical site — many real
     charging sites have several connectors that all sit at identical GPS
     coordinates, so treating each one as its own map marker/entity produces
@@ -406,13 +411,13 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
     group, a synthetic `addr_<hash>` id (flagged `is_synthetic: True`, since
     no single ChargingStationId covers the merged group anymore; see
     async_fetch_stations_by_evse_ids)."""
-    groups: dict[str, dict] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for evse_id, s in stations.items():
         location_id = s.get("charging_station_id") or evse_id
         groups.setdefault(location_id, {"location_id": location_id, "connectors": {}})["connectors"][evse_id] = s
 
-    merged: dict[str, dict] = {}
-    by_key: dict[tuple[str, str], list[dict]] = {}
+    merged: dict[str, dict[str, Any]] = {}
+    by_key: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for location_id, g in groups.items():
         first = next(iter(g["connectors"].values()))
         addr_key = _address_key(first.get("street"), first.get("postal_code"), first.get("city"))
@@ -428,7 +433,7 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
             merged[g["location_id"]] = g
             continue
         synthetic_id = f"addr_{hashlib.md5('|'.join(key).encode()).hexdigest()[:12]}"
-        combined_connectors: dict[str, dict] = {}
+        combined_connectors: dict[str, dict[str, Any]] = {}
         for g in group_list:
             combined_connectors.update(g["connectors"])
         merged[synthetic_id] = {"location_id": synthetic_id, "connectors": combined_connectors, "is_synthetic": True}
@@ -459,7 +464,7 @@ def group_by_location(stations: dict[str, dict]) -> dict[str, dict]:
     return merged
 
 
-def _parse_hhmm(value) -> int | None:
+def _parse_hhmm(value: Any) -> int | None:
     """'HH:MM' -> minutes since midnight, None if unparseable."""
     try:
         hours, minutes = str(value).split(":")
@@ -468,7 +473,7 @@ def _parse_hhmm(value) -> int | None:
         return None
 
 
-def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool | None:
+def is_open_now(opening_times: list[Any] | None, now: datetime | None = None) -> bool | None:
     """Evaluate the source's structured OpeningTimes schedule.
 
     Format (observed live, e.g. Migros):
@@ -515,7 +520,7 @@ def is_open_now(opening_times: list | None, now: datetime | None = None) -> bool
 API_WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
-def weekly_opening_periods(opening_times: list | None) -> dict[int, list[str]] | None:
+def weekly_opening_periods(opening_times: list[Any] | None) -> dict[int, list[str]] | None:
     """The source's OpeningTimes schedule as weekday index (0 = Monday) ->
     sorted display periods ('07:30–20:00'). Days the schedule omits are
     absent (closed all day). Returns None when there is no usable schedule
@@ -538,7 +543,7 @@ def weekly_opening_periods(opening_times: list | None) -> dict[int, list[str]] |
         return None
 
 
-def is_closed_all_day_today(location: dict, now: datetime | None = None) -> bool:
+def is_closed_all_day_today(location: dict[str, Any], now: datetime | None = None) -> bool:
     """True when the schedule marks today as fully closed (no opening
     periods at all, e.g. Sundays at supermarket sites) — lets UIs say
     "closed today" instead of just "closed" (which also covers being
@@ -552,7 +557,7 @@ def is_closed_all_day_today(location: dict, now: datetime | None = None) -> bool
     return not week.get(now.weekday())
 
 
-def site_status(location: dict) -> str:
+def site_status(location: dict[str, Any]) -> str:
     """Derived overall status of a whole site. Returns one of:
     available / occupied / closed / out_of_service / unknown.
 
@@ -587,12 +592,12 @@ def icon_for_status(status: str | None) -> str:
 
 
 def apply_filters(
-    stations: dict[str, dict],
+    stations: dict[str, dict[str, Any]],
     min_power_kw: float,
     plug_type: str,
     status: str,
     operator: str,
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Filter stations using canonical (language-independent) filter values."""
     result = {}
     for station_id, s in stations.items():
@@ -613,7 +618,7 @@ def apply_filters(
 CHEAPEST_LIST_LENGTH = 5
 
 
-def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
+def cheapest_sites(locations: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Sites with a free charge point and a published price per kWh, the
     cheapest first and the nearer one first among equals.
 
@@ -649,7 +654,7 @@ def cheapest_sites(locations: dict[str, dict]) -> list[dict]:
     return sites
 
 
-def site_of(location_id: str, connectors: dict[str, dict]) -> dict:
+def site_of(location_id: str, connectors: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The connectors as one site under the given id, whatever site ids they
     carry: a favorite site read from the new API arrives under that API's
     own site ids, sometimes more than one."""
@@ -695,7 +700,7 @@ def _failed(key: str, message: str, **placeholders: str) -> UpdateFailed:
     return UpdateFailed(message, translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders)
 
 
-class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
+class IchTankeStromCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches charging stations within the configured radius and applies the
     current (live-adjustable) filters from the config entry's options."""
 
@@ -709,7 +714,7 @@ class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         data = self._entry.data
         try:
             all_stations = await async_fetch_stations(
@@ -791,7 +796,7 @@ class IchTankeStromCoordinator(DataUpdateCoordinator[dict]):
         }
 
 
-class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
+class FavoriteStationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches a single pinned favorite station's current status by its
     EvseID — independent of any location or radius."""
 
@@ -805,7 +810,7 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
         self._entry = entry
         self.issues = IssueReporter(hass, entry.entry_id)
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         evse_id = self._entry.data[CONF_STATION_ID]
         try:
             station = await async_fetch_station_by_id(self.hass, evse_id)
@@ -833,7 +838,7 @@ class FavoriteStationCoordinator(DataUpdateCoordinator[dict]):
 _CONNECTOR_NUMBER = re.compile(r"_connector_(\d+)_status$")
 
 
-class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
+class FavoriteLocationCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetches every charge point at a single pinned physical site by its
     ChargingStationId — independent of any search location or radius."""
 
@@ -848,7 +853,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
         self.issues = IssueReporter(hass, entry.entry_id)
         self._numbers: dict[str, int] = {}
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         location_id = self._entry.data[CONF_STATION_LOCATION_ID]
         evse_ids = self._entry.data.get(CONF_STATION_LOCATION_EVSE_IDS)
         try:
@@ -909,7 +914,7 @@ class FavoriteLocationCoordinator(DataUpdateCoordinator[dict]):
                     sensors[evse_id] = entity.entity_id
         return sensors
 
-    def connector_numbers(self, connectors: dict[str, dict]) -> dict[str, int]:
+    def connector_numbers(self, connectors: dict[str, dict[str, Any]]) -> dict[str, int]:
         """The number of each charge point ("Charge Point n"), given once and
         never to another one. A charge point keeps the number in the entity id
         its status sensor is registered under. The others are numbered by

@@ -32,6 +32,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from aiohttp import ClientTimeout
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -109,17 +111,20 @@ def normalize_evse_id(evse_id: str | None) -> str:
     return (evse_id or "").replace("*", "").replace("-", "").replace(" ", "").upper()
 
 
-def _plug(connector: dict) -> str | None:
-    standard, fmt = connector.get("standard"), connector.get("format")
+def _plug(connector: dict[str, Any]) -> str | None:
+    standard: str | None = connector.get("standard")
+    if not standard:
+        return standard
+    fmt = connector.get("format")
     return _PLUGS.get((standard, fmt)) or _PLUGS.get((standard, None)) or standard
 
 
-def _opening_times(location: dict) -> tuple[bool | None, list[dict]]:
+def _opening_times(location: dict[str, Any]) -> tuple[bool | None, list[dict[str, Any]]]:
     """(open around the clock, opening times in the shape of the previous source)."""
     opening = location.get("opening_times") or {}
     if opening.get("twentyfourseven") is True:
         return True, []
-    by_day: dict[str, list[dict]] = {}
+    by_day: dict[str, list[dict[str, Any]]] = {}
     for hours in opening.get("regular_hours") or []:
         try:
             day = _WEEKDAYS[int(hours["weekday"]) - 1]
@@ -144,12 +149,12 @@ def _metres(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return math.hypot(dx, dy)
 
 
-def location_site_id(location: dict) -> str:
+def location_site_id(location: dict[str, Any]) -> str:
     """Site id of a location only the new API lists."""
     return f"ocpi:{location.get('country_code')}:{location.get('party_id')}:{location.get('id')}"
 
 
-def station_from_ocpi(location: dict, evse: dict, status: str | None, last_update: str | None) -> dict | None:
+def station_from_ocpi(location: dict[str, Any], evse: dict[str, Any], status: str | None, last_update: str | None) -> dict[str, Any] | None:
     """One EVSE of the new API as the station dict the integration works with."""
     evse_id = evse.get("evse_id")
     coordinates = location.get("coordinates") or {}
@@ -195,7 +200,7 @@ def station_from_ocpi(location: dict, evse: dict, status: str | None, last_updat
 async def async_read_page(hass: HomeAssistant, url: str) -> tuple[Any, str | None]:
     """One page of a list of the API: (records, url of the next page or None)."""
     session = async_get_clientsession(hass)
-    async with session.get(url, headers={"Accept": "application/json"}, timeout=FETCH_TIMEOUT_SECONDS) as resp:
+    async with session.get(url, headers={"Accept": "application/json"}, timeout=ClientTimeout(total=FETCH_TIMEOUT_SECONDS)) as resp:
         resp.raise_for_status()
         body = await resp.json(content_type=None)
         link = resp.headers.get("Link") or ""
@@ -211,11 +216,11 @@ class OcpiCache:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         # status key (country, party, location id, evse uid) -> (location, evse)
-        self._evses: dict[tuple, tuple[dict, dict]] = {}
+        self._evses: dict[tuple[Any, ...], tuple[dict[str, Any], dict[str, Any]]] = {}
         # normalised EVSE id -> status key
-        self._by_evse_id: dict[str, tuple] = {}
+        self._by_evse_id: dict[str, tuple[Any, ...]] = {}
         # status key -> (status in the previous source's vocabulary, last_updated)
-        self._status: dict[tuple, tuple[str, str | None]] = {}
+        self._status: dict[tuple[Any, ...], tuple[str, str | None]] = {}
         self._locations_at = 0.0
         self._locations_failed_at = 0.0
         self._status_at = 0.0
@@ -246,8 +251,8 @@ class OcpiCache:
         return await async_read_page(hass, url)
 
     async def _load_locations(self, hass: HomeAssistant) -> None:
-        evses: dict[tuple, tuple[dict, dict]] = {}
-        by_id: dict[str, tuple] = {}
+        evses: dict[tuple[Any, ...], tuple[dict[str, Any], dict[str, Any]]] = {}
+        by_id: dict[str, tuple[Any, ...]] = {}
         url: str | None = OCPI_BASE_URL + "locations?limit=1000"
         for _ in range(MAX_PAGES):
             if not url:
@@ -272,7 +277,7 @@ class OcpiCache:
         self._evses, self._by_evse_id = evses, by_id
         self._status = {key: value for key, value in self._status.items() if key in evses}
 
-    def _take_status(self, records: list[dict]) -> None:
+    def _take_status(self, records: list[dict[str, Any]]) -> None:
         for record in records:
             key = (record.get("country_code"), record.get("party_id"), record.get("location_id"), record.get("evse_uid"))
             if key not in self._evses:
@@ -285,7 +290,7 @@ class OcpiCache:
             updated = record.get("last_updated")
             if previous and previous[1] and updated and updated < previous[1]:
                 continue  # an older record must not replace a newer one
-            self._status[key] = (STATUS_MAP.get(raw, "Unknown"), updated)
+            self._status[key] = (STATUS_MAP.get(raw or "", "Unknown"), updated)
 
     async def _load_status(self, hass: HomeAssistant, since: datetime) -> None:
         """Every status changed since `since`. Measured 2026-12-18: a first
@@ -310,7 +315,8 @@ class OcpiCache:
         longest = RETRY_MINUTES
         if not get_oicp_cache(hass).delivering:
             longest = min(longest, RETRY_ONLY_SOURCE_MINUTES)
-        return min(longest, 2 ** (self._failures - 1))
+        result: int = min(longest, 2 ** (self._failures - 1))
+        return result
 
     async def _refresh_locations(self, hass: HomeAssistant, now: float) -> None:
         """Read the locations when they are due. A failed read is only raised
@@ -375,14 +381,14 @@ class OcpiCache:
         key = self._by_evse_id.get(normalize_evse_id(evse_id))
         return self._status.get(key) if key is not None else None
 
-    def tariff_keys(self, evse_id: str | None) -> list[tuple]:
+    def tariff_keys(self, evse_id: str | None) -> list[tuple[Any, ...]]:
         """(country code, party id, tariff id) of every tariff the connectors
         of this charge point name, in the order delivered."""
         key = self._by_evse_id.get(normalize_evse_id(evse_id))
         if key is None:
             return []
         location, evse = self._evses[key]
-        keys: list[tuple] = []
+        keys: list[tuple[Any, ...]] = []
         for connector in evse.get("connectors") or []:
             if not isinstance(connector, dict):
                 continue
@@ -395,7 +401,7 @@ class OcpiCache:
     def knows(self, evse_id: str | None) -> bool:
         return normalize_evse_id(evse_id) in self._by_evse_id
 
-    def apply_status(self, stations: dict[str, dict]) -> int:
+    def apply_status(self, stations: dict[str, dict[str, Any]]) -> int:
         """Replace the status of the charge points the API has a live status
         for. Returns how many were taken from the API."""
         if not self.usable():
@@ -413,7 +419,7 @@ class OcpiCache:
             taken += 1
         return taken
 
-    def _station(self, key: tuple) -> dict | None:
+    def _station(self, key: tuple[Any, ...]) -> dict[str, Any] | None:
         location, evse = self._evses[key]
         live = self._status.get(key)
         station = station_from_ocpi(location, evse, live[0] if live else None, live[1] if live else None)
@@ -421,7 +427,7 @@ class OcpiCache:
             station["status_source"] = "ocpi"
         return station
 
-    def station_by_evse_id(self, evse_id: str) -> dict | None:
+    def station_by_evse_id(self, evse_id: str) -> dict[str, Any] | None:
         """The charge point with this id, under the id asked for: the API
         lists some under another id and carries the printed one, which the
         previous source used, as physical_reference. A favorite keeps its
@@ -432,9 +438,9 @@ class OcpiCache:
             station["id"] = station["evse_id"] = evse_id
         return station
 
-    def stations_of_site(self, site_id: str) -> dict[str, dict]:
+    def stations_of_site(self, site_id: str) -> dict[str, dict[str, Any]]:
         """Every charge point of a site only the new API lists (ocpi:CC:PARTY:ID)."""
-        out: dict[str, dict] = {}
+        out: dict[str, dict[str, Any]] = {}
         if not self.usable() or not site_id.startswith("ocpi:"):
             return out
         for key, (location, _evse) in self._evses.items():
@@ -444,11 +450,11 @@ class OcpiCache:
                     out[station["evse_id"]] = station
         return out
 
-    def additional_stations(self, lat: float, lon: float, radius_km: float, existing: dict[str, dict]) -> dict[str, dict]:
+    def additional_stations(self, lat: float, lon: float, radius_km: float, existing: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Charge points within the radius that the previous source does not
         have: unknown id, and no charge point of the previous source at the
         same spot."""
-        out: dict[str, dict] = {}
+        out: dict[str, dict[str, Any]] = {}
         if not self.usable():
             return out
         have_ids = {normalize_evse_id(s.get("evse_id")) for s in existing.values()}
@@ -485,4 +491,5 @@ class OcpiCache:
 def get_ocpi_cache(hass: HomeAssistant) -> OcpiCache:
     if _DATA_KEY not in hass.data:
         hass.data[_DATA_KEY] = OcpiCache()
-    return hass.data[_DATA_KEY]
+    result: OcpiCache = hass.data[_DATA_KEY]
+    return result

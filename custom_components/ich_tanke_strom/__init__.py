@@ -20,7 +20,8 @@ PLATFORMS_FAVORITE = ["sensor"]
 
 
 def _is_radius(entry: ConfigEntry) -> bool:
-    return entry.data.get(CONF_ENTRY_TYPE, "radius") == "radius"
+    result: bool = entry.data.get(CONF_ENTRY_TYPE, "radius") == "radius"
+    return result
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IchTankeStromConfigEntry) -> bool:
@@ -30,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IchTankeStromConfigEntry
         _LOGGER.exception("Serving the bundled Lovelace card failed")
 
     entry_type = entry.data.get(CONF_ENTRY_TYPE)
+    coordinator: FavoriteStationCoordinator | FavoriteLocationCoordinator | IchTankeStromCoordinator
     if entry_type == ENTRY_TYPE_FAVORITE:
         coordinator = FavoriteStationCoordinator(hass, entry)
     elif entry_type == ENTRY_TYPE_FAVORITE_LOCATION:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from .const import (
     CONF_ENTRY_TYPE,
@@ -49,5 +49,5 @@ def device_info(hass: HomeAssistant, entry: ConfigEntry) -> DeviceInfo:
         name=name,
         manufacturer="ich-tanke-strom.ch (BFE / EnergieSchweiz / swisstopo)",
         model=model,
-        entry_type="service",
+        entry_type=DeviceEntryType.SERVICE,
     )

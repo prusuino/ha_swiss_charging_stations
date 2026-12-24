@@ -21,7 +21,7 @@ try:
     from homeassistant.helpers.automation import DomainSpec
     from homeassistant.helpers.condition import Condition, make_entity_state_condition
 except ImportError:  # Home Assistant before 2026.11: no condition platform API
-    CONDITIONS: dict = {}
+    CONDITIONS: dict[str, type[Condition]] = {}
 else:
     SITE_STATUS_SPECS = {SENSOR_DOMAIN: DomainSpec(value_source="site_status")}
 
@@ -36,24 +36,24 @@ else:
             and (entry.unique_id or "").endswith(("_status", "_available"))
         }
 
-    class _IsFavoriteAvailable(make_entity_state_condition(SITE_STATUS_SPECS, "available")):
+    class _IsFavoriteAvailable(make_entity_state_condition(SITE_STATUS_SPECS, "available")):  # type: ignore[misc]
         """The favorite is available."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
             return _own_favorites(self._hass, super().entity_filter(entities))
 
-    class _IsFavoriteOccupied(make_entity_state_condition(SITE_STATUS_SPECS, "occupied")):
+    class _IsFavoriteOccupied(make_entity_state_condition(SITE_STATUS_SPECS, "occupied")):  # type: ignore[misc]
         """The favorite is occupied."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
             return _own_favorites(self._hass, super().entity_filter(entities))
 
-    CONDITIONS: dict[str, type[Condition]] = {
+    CONDITIONS = {
         "is_favorite_available": _IsFavoriteAvailable,
         "is_favorite_occupied": _IsFavoriteOccupied,
     }
 
 
-async def async_get_conditions(hass: HomeAssistant) -> dict:
+async def async_get_conditions(hass: HomeAssistant) -> dict[str, type[Condition]]:
     """Return the conditions of this integration."""
     return CONDITIONS

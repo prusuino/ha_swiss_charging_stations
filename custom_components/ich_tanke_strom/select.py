@@ -71,7 +71,7 @@ class PlugTypeSelect(_FilterSelect):
         super().__init__(hass, coordinator, entry)
         self._attr_translation_key = "plug_type"
         self._attr_unique_id = f"{entry.entry_id}_plug_type"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.charging_stations_plug_type_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
@@ -99,7 +99,7 @@ class StatusSelect(_FilterSelect):
         super().__init__(hass, coordinator, entry)
         self._attr_translation_key = "status"
         self._attr_unique_id = f"{entry.entry_id}_status"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.charging_stations_status_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
@@ -139,7 +139,7 @@ class OperatorSelect(_FilterSelect):
         super().__init__(hass, coordinator, entry)
         self._attr_translation_key = "operator"
         self._attr_unique_id = f"{entry.entry_id}_operator"
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"select.charging_stations_operator_{round(radius)}km_{entry_suffix(entry)}"
 
     @property

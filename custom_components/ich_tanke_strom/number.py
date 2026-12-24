@@ -41,12 +41,13 @@ class MinPowerNumber(NumberEntity):
         # either by appending _2 to the second, so an automation copied
         # between entries silently targets the wrong one (see entry_suffix).
         # Applies on first creation only; existing entities keep their id.
-        radius = entry.data.get(CONF_RADIUS_KM)
+        radius = entry.data[CONF_RADIUS_KM]
         self.entity_id = f"number.charging_stations_min_power_kw_{round(radius)}km_{entry_suffix(entry)}"
 
     @property
     def native_value(self) -> float:
-        return self._entry.options.get(CONF_MIN_POWER_KW, DEFAULT_MIN_POWER_KW)
+        result: float = self._entry.options.get(CONF_MIN_POWER_KW, DEFAULT_MIN_POWER_KW)
+        return result
 
     async def async_set_native_value(self, value: float) -> None:
         new_options = {**self._entry.options, CONF_MIN_POWER_KW: value}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.21.3 — 2026-12-24
+
+- **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: entities, ids, attributes and settings are as before.
+
 ## 1.21.2 — 2026-12-22
 
 - **Fixed: all sensors could go unavailable for about 25 minutes after a single failed request** to ich-tanke-strom.ch. The request is now repeated after a minute, and the status read before stays in use meanwhile.

@@ -11,6 +11,8 @@ strings for.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.core import HomeAssistant
 
 SUPPORTED_LANGUAGES = ("de", "en", "fr", "it")
@@ -215,7 +217,7 @@ def get_language(hass: HomeAssistant) -> str:
     return lang if lang in SUPPORTED_LANGUAGES else "en"
 
 
-def t(key: str, hass: HomeAssistant, **kwargs) -> str:
+def t(key: str, hass: HomeAssistant, **kwargs: Any) -> str:
     """Look up a localized string by key, formatted with kwargs."""
     lang = get_language(hass)
     template = STRINGS.get(key, {}).get(lang) or STRINGS.get(key, {}).get("en") or key
@@ -244,7 +246,7 @@ def localized_site_status(status: str | None, hass: HomeAssistant) -> str:
     return t(key, hass)
 
 
-def _with_price(label: str, entry: dict) -> str:
+def _with_price(label: str, entry: dict[str, Any]) -> str:
     """Append the published ad-hoc price to a picker label when one exists
     ("… · 0.57 CHF/kWh"). The price text is language-neutral source data, so
     no per-language template is needed."""
@@ -252,7 +254,7 @@ def _with_price(label: str, entry: dict) -> str:
     return f"{label} · {price}" if price else label
 
 
-def station_display_label(station: dict, hass: HomeAssistant) -> str:
+def station_display_label(station: dict[str, Any], hass: HomeAssistant) -> str:
     """One-line label for a station in the favorite-picker dropdown."""
     name = station.get("station_name") or station.get("city") or t("station_fallback_name", hass)
     return _with_price(
@@ -268,7 +270,7 @@ def station_display_label(station: dict, hass: HomeAssistant) -> str:
     )
 
 
-def location_display_label(location: dict, hass: HomeAssistant) -> str:
+def location_display_label(location: dict[str, Any], hass: HomeAssistant) -> str:
     """One-line label for a whole physical site in the favorite-picker
     dropdown, listed alongside the individual per-connector options."""
     name = location.get("station_name") or location.get("city") or t("station_fallback_name", hass)

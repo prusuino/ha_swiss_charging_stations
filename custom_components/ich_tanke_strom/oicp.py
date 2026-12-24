@@ -35,6 +35,8 @@ import math
 import time
 from typing import Any
 
+from aiohttp import ClientTimeout
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -66,7 +68,7 @@ DATA_KEEP_HOURS = 48
 _DATA_KEY = f"{DOMAIN}_oicp_cache"
 
 
-def _coordinates(record: dict) -> tuple[float, float] | None:
+def _coordinates(record: dict[str, Any]) -> tuple[float, float] | None:
     """(lat, lon) of a record. The files write them as Google "lat lon";
     the other OICP notations are read as well."""
     geo = record.get("GeoCoordinates") or {}
@@ -123,7 +125,7 @@ def _address(value: Any) -> Any:
             for key, item in value.items()}
 
 
-def to_feature(record: dict, operator_id: str | None, status: str | None) -> dict | None:
+def to_feature(record: dict[str, Any], operator_id: str | None, status: str | None) -> dict[str, Any] | None:
     """One OICP EVSE data record as the feature the WFS would return."""
     coords = _coordinates(record)
     evse_id = record.get("EvseID")
@@ -152,9 +154,9 @@ def to_feature(record: dict, operator_id: str | None, status: str | None) -> dic
     return {"id": evse_id, "geometry": {"type": "Point", "coordinates": [lon, lat]}, "properties": properties}
 
 
-def parse_data(payload: dict) -> dict[str, tuple[dict, str | None]]:
+def parse_data(payload: dict[str, Any]) -> dict[str, tuple[dict[str, Any], str | None]]:
     """EvseID -> (data record, operator id) from the EVSE data file."""
-    records: dict[str, tuple[dict, str | None]] = {}
+    records: dict[str, tuple[dict[str, Any], str | None]] = {}
     for operator in payload.get("EVSEData") or []:
         operator_id = operator.get("OperatorID")
         for record in operator.get("EVSEDataRecord") or []:
@@ -164,7 +166,7 @@ def parse_data(payload: dict) -> dict[str, tuple[dict, str | None]]:
     return records
 
 
-def parse_status(payload: dict) -> dict[str, str]:
+def parse_status(payload: dict[str, Any]) -> dict[str, str]:
     """EvseID -> status from the EVSE status file."""
     statuses: dict[str, str] = {}
     for operator in payload.get("EVSEStatuses") or []:
@@ -179,7 +181,7 @@ class OicpCache:
     """The two files and the state of the WFS, shared by every config entry."""
 
     def __init__(self) -> None:
-        self._records: dict[str, tuple[dict, str | None]] = {}
+        self._records: dict[str, tuple[dict[str, Any], str | None]] = {}
         self._statuses: dict[str, str] = {}
         self._data_at = 0.0
         self._status_at = 0.0
@@ -232,9 +234,9 @@ class OicpCache:
         self.delivering = True
 
     # -- files -------------------------------------------------------------
-    async def _fetch(self, hass: HomeAssistant, url: str) -> dict:
+    async def _fetch(self, hass: HomeAssistant, url: str) -> dict[str, Any]:
         session = async_get_clientsession(hass)
-        async with session.get(url, timeout=FETCH_TIMEOUT_SECONDS) as resp:
+        async with session.get(url, timeout=ClientTimeout(total=FETCH_TIMEOUT_SECONDS)) as resp:
             resp.raise_for_status()
             body = await resp.read()
         return await hass.async_add_executor_job(json.loads, body)
@@ -278,7 +280,7 @@ class OicpCache:
                     _LOGGER.debug("OICP status file not read", exc_info=True)
 
     # -- queries -----------------------------------------------------------
-    def _feature(self, evse_id: str) -> dict | None:
+    def _feature(self, evse_id: str) -> dict[str, Any] | None:
         found = self._records.get(evse_id)
         if found is None:
             return None
@@ -286,7 +288,7 @@ class OicpCache:
         fresh = time.monotonic() - self._status_at < STATUS_STALE_AFTER_SECONDS
         return to_feature(record, operator_id, self._statuses.get(evse_id) if fresh else None)
 
-    def features_in_area(self, lat: float, lon: float, radius_km: float) -> list[dict]:
+    def features_in_area(self, lat: float, lon: float, radius_km: float) -> list[dict[str, Any]]:
         """Every charge point in the box around the point; the caller
         filters by the exact distance, as it does for the WFS answer."""
         lat_delta = radius_km / KM_PER_DEGREE
@@ -302,10 +304,10 @@ class OicpCache:
                     out.append(feature)
         return out
 
-    def features_by_evse_ids(self, evse_ids: list[str]) -> list[dict]:
+    def features_by_evse_ids(self, evse_ids: list[str]) -> list[dict[str, Any]]:
         return [f for f in (self._feature(e) for e in evse_ids) if f is not None]
 
-    def features_by_station_id(self, charging_station_id: str) -> list[dict]:
+    def features_by_station_id(self, charging_station_id: str) -> list[dict[str, Any]]:
         out = []
         for evse_id, (record, _operator) in self._records.items():
             if record.get("ChargingStationId") == charging_station_id:
@@ -318,4 +320,5 @@ class OicpCache:
 def get_oicp_cache(hass: HomeAssistant) -> OicpCache:
     if _DATA_KEY not in hass.data:
         hass.data[_DATA_KEY] = OicpCache()
-    return hass.data[_DATA_KEY]
+    result: OicpCache = hass.data[_DATA_KEY]
+    return result
