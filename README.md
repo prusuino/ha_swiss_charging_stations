@@ -24,6 +24,7 @@ A Home Assistant custom integration that shows real-time availability of public 
 - **Bundled card**: status boxes per connector, opening hours, accessibility and renewable energy
 - **Triggers and conditions**: favorite became available or occupied, available count crossed a threshold, and a blueprint
 - **Dashboard strategy**: Map and Charging stations views without building a card
+- **Ask your voice assistant**: with a language model behind it, it finds a free charger at any place in Switzerland ([how it works](https://github.com/prusuino/ha_swiss_charging_stations#voice-assistant))
 
 ![Three favorite sites in Zurich shown with the bundled card: address, opening hours and price in the header, an availability badge, and one status box per connector with plug type and power](docs/card-example.png)
 
@@ -123,6 +124,22 @@ The map markers are the one kind of entity without a fixed entity id: Home Assis
   ```
 
   This lists the sites in range with at least one free charger, in any language.
+
+## Voice assistant
+
+If your voice assistant uses a language model (one of Home Assistant's conversation integrations for cloud or local models, with **Assist** selected under *Control Home Assistant*), it can look for charging stations by itself, from Home Assistant 2026.10 on. There is nothing to configure. Ask for example:
+
+- "Where is a fast charger free in Olten?"
+- "What is the cheapest place to charge near Chur?"
+- "Is a CHAdeMO plug free at the Würenlos service area?"
+
+It works for every place in Switzerland, not only for the areas you have set up. Good to know:
+
+- **How it finds a place.** By the addresses of the sites themselves: town, postal code or name of the site. No map service is asked. Distances are from the middle of the sites found there. A name that exists more than once (Buchs) is answered for the one with the most sites, and the others are named.
+- **What it can filter.** Minimum power, plug, only free ones or all, radius, and the order: distance, price or power.
+- **Your own area.** If you expose a sensor of a radius overview to the assistant (**Settings → Voice assistants → Expose**), the language model is told its name, so "is a charger free near me?" works. Without that, it is not passed on. What you ask, and the answers, go to the model you have chosen.
+- **Only reading.** The tool reads the public data and changes nothing.
+- **Not without a language model.** Home Assistant's built-in assistant only understands fixed sentences and does not use this.
 
 ## Automations
 

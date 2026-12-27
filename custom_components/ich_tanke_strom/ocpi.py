@@ -238,6 +238,11 @@ class OcpiCache:
     def with_live_status(self) -> int:
         return len(self._status)
 
+    def locations(self) -> list[dict[str, Any]]:
+        """Every site of the country as delivered, once each."""
+        sites = {id(location): location for location, _evse in self._evses.values()}
+        return list(sites.values())
+
     def usable(self) -> bool:
         """True while the kept status values are recent enough to apply."""
         return (

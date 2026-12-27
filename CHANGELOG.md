@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New: ask your voice assistant for a free charger.** "Where is a fast charger free in Olten?", "What is the cheapest place to charge near Chur?" If your assistant uses a language model with access to Assist, it can now search the charging stations of any place in Switzerland by power, plug, price and distance. The place is found by the addresses of the sites, no other service is asked. Nothing to set up; it needs Home Assistant 2026.10 or newer. The name of your own area is only told where you have exposed one of its sensors.
+
 ## 1.21.3 — 2026-12-24
 
 - **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: entities, ids, attributes and settings are as before.
