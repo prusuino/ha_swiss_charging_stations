@@ -412,6 +412,26 @@ class SwissChargingStationsCardEditor extends HTMLElement {
 
 customElements.define("swiss-charging-stations-card-editor", SwissChargingStationsCardEditor);
 
+/* Writes a card's content. The <ha-card> stays in place and only what is in
+ * it is replaced, and only when it differs: a new <ha-card> has no height
+ * until it has rendered itself, the page would be shorter for that moment and
+ * the browser would lose its scroll position. */
+function paint(card, root, css, html) {
+  if (!card._frame) {
+    root.innerHTML = "<style></style><ha-card></ha-card>";
+    card._frame = { style: root.querySelector("style"), body: root.querySelector("ha-card") };
+  }
+  const frame = card._frame;
+  if (frame.css !== css) {
+    frame.style.textContent = css;
+    frame.css = css;
+  }
+  if (frame.html !== html) {
+    frame.body.innerHTML = html;
+    frame.html = html;
+  }
+}
+
 class SwissChargingStationsCard extends HTMLElement {
   setConfig(config) {
     if (!config.entity) {
@@ -624,11 +644,12 @@ class SwissChargingStationsCard extends HTMLElement {
 
     if (!this._root) {
       this._root = this.attachShadow({ mode: "open" });
+      this._root.addEventListener("click", (ev) => this._openMoreInfo(ev));
     }
 
     if (!stateObj) {
-      this._root.innerHTML = `<ha-card><div style="padding:16px;">
-        Entity not found: ${this._escape(this._config.entity)}</div></ha-card>`;
+      paint(this, this._root, "", `<div style="padding:16px;">
+        Entity not found: ${this._escape(this._config.entity)}</div>`);
       return;
     }
 
@@ -809,8 +830,7 @@ class SwissChargingStationsCard extends HTMLElement {
     const trend = this._trend(isSite, trendTotal);
     const addressText = [address, distance].filter(Boolean).join(" · ");
 
-    this._root.innerHTML = `
-      <style>
+    paint(this, this._root, `
         .wrap { padding: 12px 16px 16px; }
         .head {
           display: flex; align-items: flex-start; justify-content: space-between;
@@ -904,8 +924,7 @@ class SwissChargingStationsCard extends HTMLElement {
         .box .status { font-size: 0.85em; font-weight: 500; }
         .box .since { font-size: 0.8em; font-weight: 400; opacity: 0.95; }
         .box .price { font-size: 0.8em; font-weight: 500; opacity: 0.95; }
-      </style>
-      <ha-card>
+      `, `
         <div class="wrap">
           <div class="head">
             <div class="title">${this._escape(title)}</div>
@@ -923,19 +942,20 @@ class SwissChargingStationsCard extends HTMLElement {
           ${trend}
           <div class="grid">${boxes.join("")}</div>
         </div>
-      </ha-card>`;
+      `);
+  }
 
-    this._root.querySelector("ha-card").addEventListener("click", (ev) => {
-      // The address is a link of its own and must not open the dialog too.
-      if (ev.composedPath().some((node) => node.tagName === "A")) return;
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          bubbles: true,
-          composed: true,
-          detail: { entityId: this._config.entity },
-        })
-      );
-    });
+  _openMoreInfo(ev) {
+    if (!this._hass.states[this._config.entity]) return;
+    // The address is a link of its own and must not open the dialog too.
+    if (ev.composedPath().some((node) => node.tagName === "A")) return;
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", {
+        bubbles: true,
+        composed: true,
+        detail: { entityId: this._config.entity },
+      })
+    );
   }
 
   _box(statusRaw, statusText, powerKw, plugShort, num, priceShort = "", sinceText = "") {

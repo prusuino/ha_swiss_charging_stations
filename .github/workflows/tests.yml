@@ -27,3 +27,6 @@ jobs:
 
       - name: Run the tests
         run: python -m pytest -q --cov=custom_components/ich_tanke_strom --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=95
+
+      - name: Run the card test
+        run: node tests/frontend/refresh.test.mjs
