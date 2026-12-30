@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.22.1 — 2026-12-30
 
 - **Fixed: a dashboard with the card could jump back to the top while scrolling.** Every state change of any entity rebuilt the card, and for a moment it had no height. The card now stays in place, and its content is written only when it changes.
 
