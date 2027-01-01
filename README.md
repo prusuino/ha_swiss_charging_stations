@@ -350,7 +350,7 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 
 4. Optional: register the [bundled card](https://github.com/prusuino/ha_swiss_charging_stations#adding-the-card-as-a-resource) as a resource and set up the [dashboard](https://github.com/prusuino/ha_swiss_charging_stations#dashboard). The integration works fully without it — this only saves you building the cards yourself.
 
-**Changing an entry later.** Open the entry's menu (⋮) under **Settings → Devices & Services** and choose **Reconfigure**: a radius overview takes a new location or radius, a favorite runs the station search again so you can pick another charge point or site. The entry keeps its id and your options; entities are kept where the selection stays and recreated where it changes.
+**Changing an entry later.** Open the entry's menu (⋮) under **Settings → Devices & Services** and choose **Reconfigure**: a radius overview takes a new location or radius, a favorite runs the station search again so you can pick another charge point or site. The entry keeps its id and your options, and its entities keep their entity ids, names, settings and history, so dashboards and automations keep working. An entity id that shows the previous radius or the name of the previous favorite therefore stays as it is (rename it in the entity's settings if you like), while the device name follows the new radius or favorite. Only what the new selection no longer has is removed: the map markers of sites outside the new radius, and the sensors of charge points that do not belong to the newly chosen favorite site.
 
 ## Removal
 

@@ -13,6 +13,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.core import callback
+from homeassistant.util import slugify
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
@@ -53,6 +54,7 @@ from .const import (
     ENTRY_TYPE_RADIUS,
     FILTER_ALL,
     KNOWN_PLUG_TYPES,
+    PLUG_TYPE_SLUGS,
 )
 from .coordinator import (
     apply_filters,
@@ -72,6 +74,12 @@ MODE_FAVORITE = "favorite"
 CONF_FAVORITE_SCOPE = "favorite_scope"
 SCOPE_SINGLE = "single"
 SCOPE_SITE = "site"
+
+# The unique ids of the favorite sensors, without the config entry id in
+# front (sensor.py): what a reconfigured favorite creates again.
+_FAVORITE_SENSOR_KEYS = ("status", "power", "plug_type", "operator", "station_id", "price", "price_kwh")
+_FAVORITE_LOCATION_SENSOR_KEYS = ("available", "site_status", "price", "price_kwh")
+_CONNECTOR_SENSOR_KEYS = ("status", "power", "plug_type", "operator", "station_id")
 
 _LOCATION_PREFIX = "LOCATION:"  # sentinel prefix for a whole-location pick — never collides with a real EvseID
 
@@ -111,9 +119,11 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change the entry with the same steps as its setup. The entry
-        keeps its id, so its entities keep their ids and history; the
-        entities of a station or location that is no longer selected are
-        removed and the reload creates the new ones."""
+        keeps its id, and the unique ids of its entities are built from that
+        id, so the entities keep their entity ids, names, settings and
+        history, also where the entity id shows the previous radius or the
+        name of the previous favorite. Only what the new selection cannot
+        bring back is removed, see _remove_entities_that_are_gone."""
         self._entry = self._get_reconfigure_entry()
         if self._entry.data.get(CONF_ENTRY_TYPE, ENTRY_TYPE_RADIUS) == ENTRY_TYPE_RADIUS:
             return await self.async_step_radius()
@@ -131,21 +141,23 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._entry is None or self.unique_id != self._entry.unique_id:
             self._abort_if_unique_id_configured()
 
-    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Create the entry, or update the one being reconfigured in place."""
+    def _finish(
+        self,
+        *,
+        title: str,
+        data: dict[str, Any],
+        options: dict[str, Any] | None = None,
+        connectors: dict[str, dict[str, Any]] | None = None,
+    ) -> ConfigFlowResult:
+        """Create the entry, or update the one being reconfigured in place.
+        connectors: the charge points of a favorite site, by EvseID."""
         if self._entry is None:
             if options is not None:
                 return self.async_create_entry(title=title, data=data, options=options)
             return self.async_create_entry(title=title, data=data)
         entry = self._entry
         if self.unique_id != entry.unique_id:
-            # Another station, location or operator: the entities of the old
-            # one would stay behind as orphans. Drop their registry rows; the
-            # reload creates the new entities, and one whose unique id comes
-            # back gets its entity id back as well.
-            registry = er.async_get(self.hass)
-            for reg_entry in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
-                registry.async_remove(reg_entry.entity_id)
+            self._remove_entities_that_are_gone(entry, data, connectors or {})
         # Update, then let the entry's update listener reload it (Home
         # Assistant asks integrations with a listener to do it that way).
         # Where the listener only refreshes, the reload is scheduled here.
@@ -159,6 +171,45 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         if not _LISTENER_RELOADS:
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reconfigure_successful")
+
+    def _remove_entities_that_are_gone(
+        self, entry: ConfigEntry, data: dict[str, Any], connectors: dict[str, dict[str, Any]]
+    ) -> None:
+        """Drop the registry rows that the changed entry will not fill again.
+
+        The unique id of every entity starts with the config entry id, not
+        with the place, radius or station, so an entity of the changed entry
+        finds its row again and with it its entity id, name, settings and
+        history. Rows nothing fills again would stay as orphans:
+
+        - Radius overview: none. Its sensors, number and selects all come
+          back; the map markers of sites outside the new radius are removed
+          when the entry is set up (geo_location.py).
+        - Favorite charge point: the sensors of a favorite site, when the
+          entry was one before.
+        - Favorite site: the sensors of the charge points and the counts per
+          plug type that the new site does not have, and the sensors of a
+          single favorite. The rows of charge points also number the charge
+          points and tell the coordinator which ones to read, so those of
+          another site must not stay.
+        """
+        entry_type = data.get(CONF_ENTRY_TYPE, ENTRY_TYPE_RADIUS)
+        if entry_type == ENTRY_TYPE_RADIUS:
+            return
+        if entry_type == ENTRY_TYPE_FAVORITE:
+            keys = set(_FAVORITE_SENSOR_KEYS)
+        else:
+            keys = set(_FAVORITE_LOCATION_SENSOR_KEYS)
+            for evse_id, connector in connectors.items():
+                keys.update(f"{evse_id}_{key}" for key in _CONNECTOR_SENSOR_KEYS)
+                keys.update(
+                    f"available_{PLUG_TYPE_SLUGS.get(plug) or slugify(plug)}" for plug in connector.get("plugs") or []
+                )
+        keep = {f"{entry.entry_id}_{key}" for key in keys}
+        registry = er.async_get(self.hass)
+        for reg_entry in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
+            if reg_entry.unique_id not in keep:
+                registry.async_remove(reg_entry.entity_id)
 
     def _reconfigured_options(self, entry: ConfigEntry, options: dict[str, Any] | None) -> dict[str, Any]:
         """The options to keep on a reconfigure: the user's current ones."""
@@ -501,6 +552,7 @@ class IchTankeStromConfigFlow(ConfigFlow, domain=DOMAIN):
         result: ConfigFlowResult = self._finish(
             title=t("favorite_location_device_name", self.hass, name=name),
             data=data,
+            connectors=location["connectors"] if location else None,
         )
         return result
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.3 — 2027-01-01
+
+- **Reconfigure keeps the entities.** Changing the radius, the place or the favourite of an entry removed all its entities and created them anew. They now stay, with their entity ids, names, settings and history, so dashboards and automations go on working; an entity id that shows the old radius or the old name stays as it is, and the name of the device follows the change. Only the map markers of sites outside the new radius and the sensors of charge points the new site does not have are removed.
+
 ## 1.22.2 — 2027-01-01
 
 - **Fixed: map markers of sites that are gone stayed for ever.** A site that left the radius, or changed its id with the new data source, stayed in Home Assistant as an unavailable entity. Such markers are now removed at the start. A site that is only hidden by a filter keeps its marker.

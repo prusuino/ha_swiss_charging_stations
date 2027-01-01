@@ -151,8 +151,9 @@ async def test_reconfigure_a_favorite_to_another_charge_point(hass: HomeAssistan
         await hass.async_block_till_done()
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
     assert (entry.unique_id, entry.data[CONF_STATION_ID]) == ("favorite_CH*OPX*E1", "CH*OPX*E1")
-    # The entities of the old charge point would stay behind as orphans.
-    assert registry.async_get(old.entity_id) is None
+    # The sensor has the same unique id for the new charge point: its row,
+    # and with it the entity id, stays.
+    assert registry.async_get(old.entity_id) is not None
 
 
 async def test_reconfigure_cannot_take_the_place_of_another_entry(hass: HomeAssistant, enable_custom_integrations, fake_api) -> None:
