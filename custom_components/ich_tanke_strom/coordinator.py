@@ -561,13 +561,11 @@ def site_status(location: dict[str, Any]) -> str:
     """Derived overall status of a whole site. Returns one of:
     available / occupied / closed / out_of_service / unknown.
 
-    Closed is detected two ways: (1) the structured OpeningTimes schedule
-    says the site is currently outside its opening hours — this wins even
-    over Available connectors, since some operators keep reporting Available
-    while the site is inaccessible (user report, 2026-07-19); (2) no
-    schedule data, but every connector is OutOfService at a non-24h site —
-    that pattern reliably means "closed right now" as opposed to a genuinely
-    broken 24h site."""
+    Closed means: the opening hours are known and the site is outside them
+    at this moment. That wins even over Available connectors, since some
+    operators keep reporting Available while the site is inaccessible (user
+    report, 2026-07-19). A site where every connector is OutOfService is
+    out of service, also when nothing is known about its opening hours."""
     connectors = location.get("connectors", {})
     statuses = {c.get("status") for c in connectors.values()}
     if not location.get("open_24h") and is_open_now(location.get("opening_times")) is False:
@@ -577,7 +575,10 @@ def site_status(location: dict[str, Any]) -> str:
     if "Occupied" in statuses:
         return "occupied"
     if statuses and statuses <= {"OutOfService"}:
-        return "out_of_service" if location.get("open_24h") else "closed"
+        # Not "closed": the opening hours, where they are known, were
+        # asked above. A site whose hours are not known is not closed
+        # because nothing works there.
+        return "out_of_service"
     return "unknown"
 
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
@@ -76,6 +76,10 @@ def _radius_stations() -> dict[str, dict]:
     stations["E8"] = _station("E8", "S-BROKEN", "Defekt", "Werkstrasse 5", status="OutOfService", distance=5.0)
     stations["E9"] = _station("E9", "S-BROKEN", "Defekt", "Werkstrasse 5", status="OutOfService", distance=5.0)
     stations["E10"] = {**_station("E10", "S-ODD", None, "Feldweg 8", status="Reserved", distance=6.0), "operator": None, "plugs": [CHADEMO]}
+    never_open = [{"on": day, "Period": [{"begin": "12:00", "end": "12:00"}]} for day in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")]
+    stations["E11"] = {**_station("E11", "S-NIGHT", "Nachts zu", "Ladenweg 4", status="OutOfService", distance=7.0), "open_24h": False, "opening_times": never_open}
+    stations["E12"] = {**_station("E12", "S-PAIR", "Zwei defekt", "Ladenweg 6", status="OutOfService", distance=8.0), "open_24h": None}
+    stations["E13"] = {**_station("E13", "S-PAIR", "Zwei defekt", "Ladenweg 6", status="OutOfService", distance=8.0), "open_24h": None}
     return stations
 
 
@@ -146,7 +150,7 @@ async def test_map_markers_one_per_site(hass: HomeAssistant, enable_custom_integ
         entry = await _setup(hass, RADIUS)
         registry = er.async_get(hass)
         markers = [e for e in er.async_entries_for_config_entry(registry, entry.entry_id) if e.domain == "geo_location"]
-        assert len(markers) == 8  # ten charge points at eight sites
+        assert len(markers) == 10  # thirteen charge points at ten sites
         assert all(e.hidden_by is er.RegistryEntryHider.INTEGRATION for e in markers)
 
         mitte = _marker(hass, entry, "S-MITTE")  # one of two free
@@ -159,8 +163,12 @@ async def test_map_markers_one_per_site(hass: HomeAssistant, enable_custom_integ
 
         full = _marker(hass, entry, "S-FULL")  # a single occupied charge point
         assert (full.attributes["status"], full.attributes["icon"]) == (localized_status("Occupied", hass), "mdi:car-electric")
-        shop = _marker(hass, entry, "S-SHOP")  # out of service at a site with opening hours: closed
-        assert (shop.attributes["status"], shop.attributes["icon"]) == (localized_site_status("closed", hass), "mdi:alert-circle-outline")
+        shop = _marker(hass, entry, "S-SHOP")  # out of service, opening hours not known: not "closed"
+        assert (shop.attributes["status"], shop.attributes["icon"]) == (localized_status("OutOfService", hass), "mdi:alert-circle-outline")
+        night = _marker(hass, entry, "S-NIGHT")  # out of service outside its opening hours: closed
+        assert night.attributes["status"] == localized_site_status("closed", hass)
+        pair = _marker(hass, entry, "S-PAIR")  # two broken charge points, opening hours not known
+        assert pair.attributes["status"] == localized_site_status("out_of_service", hass)
         broken = _marker(hass, entry, "S-BROKEN")  # everything out of service at a 24 h site
         assert broken.attributes["status"] == localized_site_status("out_of_service", hass)
         odd = _marker(hass, entry, "S-ODD")  # a status the map has no picture for, no operator, no name
@@ -431,3 +439,54 @@ async def test_favorite_site_merged_by_address(hass: HomeAssistant, enable_custo
     assert "supermarkt" in summary.entity_id  # named after the site
     assert (summary.state, summary.attributes["count_total"]) == ("1", 2)
     assert [c["evse_id"] for c in summary.attributes["connectors"]] == ["P1", "P2"]
+
+
+# ----- markers of sites that are gone -------------------------------------------
+
+
+def _marker_row(registry: er.EntityRegistry, entry: MockConfigEntry, site: str, name: str) -> str:
+    return registry.async_get_or_create(
+        "geo_location", DOMAIN, f"{DOMAIN}_loc_{entry.entry_id}_{site}", config_entry=entry, suggested_object_id=name
+    ).entity_id
+
+
+async def test_markers_of_sites_that_left_the_source_are_removed_at_setup(hass: HomeAssistant, enable_custom_integrations) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="test", title="Test", data=RADIUS, options={CONF_MIN_POWER_KW: 50})
+    entry.add_to_hass(hass)
+    other = MockConfigEntry(domain=DOMAIN, unique_id="other", title="Other", data=RADIUS, disabled_by=ConfigEntryDisabler.USER)
+    other.add_to_hass(hass)
+    registry = er.async_get(hass)
+    gone = _marker_row(registry, entry, "S-GONE", "gone")
+    old_source = _marker_row(registry, entry, "CHOPXE000123", "old_source")
+    filtered_out = _marker_row(registry, entry, "S-SLOW", "slow")  # still in the radius, hidden by the power filter
+    shown = _marker_row(registry, entry, "S-MITTE", "mitte")
+    foreign = _marker_row(registry, other, "S-GONE", "gone_elsewhere")
+    sensor = registry.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_free_gone", config_entry=entry).entity_id
+    with (
+        patch(COORD + "async_fetch_stations", side_effect=lambda *args: _stations()),
+        patch(COORD + "get_price_cache", return_value=_Prices({})),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert registry.async_get(gone) is None
+    assert registry.async_get(old_source) is None
+    assert registry.async_get(filtered_out) is not None
+    assert hass.states.get(shown).state == "1.0"
+    assert registry.async_get(foreign) is not None  # another entry's marker
+    assert registry.async_get(sensor) is not None  # not a marker
+    assert not [state for state in hass.states.async_all("geo_location") if state.attributes.get("restored") and state.entity_id in (gone, old_source)]
+
+
+async def test_markers_stay_when_the_first_answer_is_empty(hass: HomeAssistant, enable_custom_integrations) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="test", title="Test", data=RADIUS)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    kept = _marker_row(registry, entry, "S-MITTE", "mitte")
+    with (
+        patch(COORD + "async_fetch_stations", side_effect=lambda *args: {}),
+        patch(COORD + "get_price_cache", return_value=_Prices({})),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert registry.async_get(kept) is not None

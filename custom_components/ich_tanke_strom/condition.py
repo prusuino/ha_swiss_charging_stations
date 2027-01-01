@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .trigger import favorite_status_entities
 
 try:
     from homeassistant.helpers.automation import DomainSpec
@@ -25,28 +24,17 @@ except ImportError:  # Home Assistant before 2026.11: no condition platform API
 else:
     SITE_STATUS_SPECS = {SENSOR_DOMAIN: DomainSpec(value_source="site_status")}
 
-    def _own_favorites(hass: HomeAssistant, entities: set[str]) -> set[str]:
-        """Keep only the favorite status / site sensors of this integration."""
-        registry = er.async_get(hass)
-        return {
-            entity_id
-            for entity_id in entities
-            if (entry := registry.async_get(entity_id)) is not None
-            and entry.platform == DOMAIN
-            and (entry.unique_id or "").endswith(("_status", "_available"))
-        }
-
     class _IsFavoriteAvailable(make_entity_state_condition(SITE_STATUS_SPECS, "available")):  # type: ignore[misc]
         """The favorite is available."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
-            return _own_favorites(self._hass, super().entity_filter(entities))
+            return favorite_status_entities(self._hass, super().entity_filter(entities))
 
     class _IsFavoriteOccupied(make_entity_state_condition(SITE_STATUS_SPECS, "occupied")):  # type: ignore[misc]
         """The favorite is occupied."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
-            return _own_favorites(self._hass, super().entity_filter(entities))
+            return favorite_status_entities(self._hass, super().entity_filter(entities))
 
     CONDITIONS = {
         "is_favorite_available": _IsFavoriteAvailable,

@@ -386,7 +386,11 @@ def test_diagnostics_values_are_json_safe_and_short() -> None:
 
 
 def _favorite(hass: HomeAssistant, platform: str = DOMAIN, name: str = "favorite", kind: str = "status") -> str:
-    return er.async_get(hass).async_get_or_create("sensor", platform, f"entry_{name}_{kind}", suggested_object_id=name).entity_id
+    entry = MockConfigEntry(domain=platform, title=name)
+    entry.add_to_hass(hass)
+    return er.async_get(hass).async_get_or_create(
+        "sensor", platform, f"{entry.entry_id}_{kind}", config_entry=entry, suggested_object_id=name
+    ).entity_id
 
 
 async def _passes(hass: HomeAssistant, name: str, entity_ids) -> list:

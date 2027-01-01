@@ -6,7 +6,8 @@ trigger list. The status triggers watch the derived site status of a
 favorite (a single charge point or a whole site: available / occupied /
 closed / out_of_service), the count trigger the available-count sensors of
 a radius overview or a site. A target that expands to other entities (a
-device, an area) is narrowed to the ones this integration created.
+device, an area) is narrowed to the sensors that carry what the trigger
+watches.
 
 The trigger platform API arrived in Home Assistant 2026.10. On an older
 version the module still imports, but offers no triggers.
@@ -21,6 +22,37 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+
+_FAVORITE_STATUS_KEYS = ("status", "available", "site_status")
+
+
+def favorite_status_entities(hass: HomeAssistant, entities: set[str]) -> set[str]:
+    """Keep only the sensors of this integration that carry the derived
+    status of a favorite: the status sensor of a favorite charge point
+    ("<entry>_status") and, for a favorite site, its available-count sensor
+    ("<entry>_available") or its status sensor ("<entry>_site_status").
+
+    A device or an area as target brings every sensor of a favorite. The
+    sensors of the single charge points of a site ("<entry>_<EvseID>_status")
+    and the counts per plug type have no derived status: they would never
+    match, so "all" could never be true. The two sensors of a site always
+    show the same status, so one change would count twice; when both are
+    targeted only the available-count sensor is kept."""
+    registry = er.async_get(hass)
+    found: dict[tuple[str, str], str] = {}
+    for entity_id in entities:
+        entry = registry.async_get(entity_id)
+        if entry is None or entry.platform != DOMAIN or entry.domain != SENSOR_DOMAIN or not entry.config_entry_id:
+            continue
+        key = (entry.unique_id or "").removeprefix(f"{entry.config_entry_id}_")
+        if key in _FAVORITE_STATUS_KEYS:
+            found[(entry.config_entry_id, key)] = entity_id
+    return {
+        entity_id
+        for (config_entry_id, key), entity_id in found.items()
+        if key != "site_status" or (config_entry_id, "available") not in found
+    }
+
 
 if TYPE_CHECKING:
     from homeassistant.helpers.trigger import EntityTargetStateTriggerBase, NotTriggeredReasonReporter, TriggerConfig
@@ -120,14 +152,14 @@ else:
         when it was not available before it."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
-            return _own_entities(self._hass, super().entity_filter(entities), ("_status", "_available"))
+            return favorite_status_entities(self._hass, super().entity_filter(entities))
 
     class _FavoriteBecameOccupied(_AcrossGaps, make_entity_target_state_trigger(SITE_STATUS_SPECS, "occupied")):  # type: ignore[misc]
         """A favorite charge point or site becomes occupied; after an outage
         when it was not occupied before it."""
 
         def entity_filter(self, entities: set[str]) -> set[str]:
-            return _own_entities(self._hass, super().entity_filter(entities), ("_status", "_available"))
+            return favorite_status_entities(self._hass, super().entity_filter(entities))
 
     class _AvailableCountCrossed(make_entity_numerical_state_crossed_threshold_trigger(COUNT_SPECS, None)):  # type: ignore[misc]
         """The number of available charge points of a radius overview, a

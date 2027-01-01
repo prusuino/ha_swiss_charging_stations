@@ -98,7 +98,7 @@ def test_site_status():
     assert site_status(site(["Available", "Occupied"])) == "available"
     assert site_status(site(["Occupied", "OutOfService"])) == "occupied"
     assert site_status(site(["OutOfService"])) == "out_of_service"
-    assert site_status(site(["OutOfService"], open_24h=False)) == "closed"
+    assert site_status(site(["OutOfService"], open_24h=False)) == "out_of_service"  # hours not known
     assert site_status(site([])) == "unknown"
     # outside the opening hours the site is closed even with Available connectors
     always_closed = [{"on": "Monday", "Period": [{"begin": "00:00", "end": "00:01"}]}]
@@ -116,3 +116,23 @@ def test_filters():
     assert set(apply_filters(stations, 0, FILTER_ALL, STATUS_AVAILABLE, FILTER_ALL)) == {"fast"}
     assert set(apply_filters(stations, 0, FILTER_ALL, STATUS_OCCUPIED, "CH*B")) == {"slow"}
     assert apply_filters(stations, 0, FILTER_ALL, STATUS_OCCUPIED, "CH*A") == {}
+
+
+def test_site_status_says_closed_only_when_the_hours_say_so():
+    def site(statuses, **extra):
+        return {"connectors": {f"E{i}": {"status": s} for i, s in enumerate(statuses)}, **extra}
+
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    never_open = [{"on": day, "Period": [{"begin": "12:00", "end": "12:00"}]} for day in days]
+    always_open = [{"on": day, "Period": [{"begin": "00:00", "end": "00:00"}]} for day in days]
+    broken = ["OutOfService", "OutOfService"]
+    # nothing known about the hours: broken, not closed
+    assert site_status(site(broken)) == "out_of_service"
+    assert site_status(site(broken, open_24h=None, opening_times=[])) == "out_of_service"
+    assert site_status(site(broken, open_24h=False, opening_times=[])) == "out_of_service"
+    # hours known, open at this moment: broken as well
+    assert site_status(site(broken, open_24h=False, opening_times=always_open)) == "out_of_service"
+    assert site_status(site(broken, open_24h=True)) == "out_of_service"
+    # hours known and outside them: closed
+    assert site_status(site(broken, open_24h=False, opening_times=never_open)) == "closed"
+    assert site_status(site(["Occupied"], open_24h=False, opening_times=never_open)) == "closed"

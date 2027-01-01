@@ -28,7 +28,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, MAX_MAP_MARKERS
-from .coordinator import IchTankeStromCoordinator, icon_for_status, site_status
+from .coordinator import IchTankeStromCoordinator, group_by_location, icon_for_status, is_open_now, site_status
 from .localization import localized_site_status, localized_status, t
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,6 +84,29 @@ def _migrate_marker_registry(registry: er.EntityRegistry, entry_id: str) -> None
         _LOGGER.debug("Migrated map marker %s to the entry-scoped unique id", reg_entry.entity_id)
 
 
+def _remove_orphaned_markers(registry: er.EntityRegistry, entry_id: str, data: dict[str, Any]) -> None:
+    """At setup: drop the registry rows of this entry's map markers whose site
+    is no longer in the radius. The sync function below only takes a marker
+    out of the state machine and keeps its row, so that a site a filter hides
+    for a while comes back as it was. A site the source has dropped (or, after
+    the source changed, every site under its old id) never comes back, and its
+    row would stay for ever as a "restored", unavailable entity.
+
+    A site that is in the radius but hidden by a filter keeps its row. Nothing
+    is removed when the answer holds no site at all: that is more likely a
+    hiccup of the source than an empty radius. Only geo_location rows of this
+    config entry are touched."""
+    sites = set(group_by_location(data.get("all_stations") or {})) | set(data.get("filtered_locations") or {})
+    if not sites:
+        return
+    entry_prefix = _entry_unique_id_prefix(entry_id)
+    keep = {f"{entry_prefix}{site}" for site in sites}
+    for reg_entry in er.async_entries_for_config_entry(registry, entry_id):
+        if reg_entry.domain == "geo_location" and reg_entry.unique_id not in keep:
+            registry.async_remove(reg_entry.entity_id)
+            _LOGGER.debug("Removed map marker %s: its site is no longer in the radius", reg_entry.entity_id)
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -92,6 +115,8 @@ async def async_setup_entry(
 
     # Before the first marker is added, so nothing gets registered twice.
     _migrate_marker_registry(er.async_get(hass), entry.entry_id)
+    if coordinator.last_update_success and coordinator.data:
+        _remove_orphaned_markers(er.async_get(hass), entry.entry_id, coordinator.data)
 
     @callback
     def _sync_entities() -> None:
@@ -215,13 +240,17 @@ class ChargingSiteEvent(GeolocationEvent):
     def _status_label(self) -> str:
         """The map-marker label: a single connector shows its plain status,
         a multi-connector site shows availability as "free/total" — or the
-        derived site status when nothing is in service ("closed" for a
-        non-24h site outside opening hours, "out of service" otherwise)."""
+        derived site status when nothing is in service ("closed" when the
+        opening hours are known and say so, "out of service" otherwise)."""
         location = self._location
         connectors = location.get("connectors", {})
         if len(connectors) <= 1:
             only: dict[str, Any] = next(iter(connectors.values()), {})
-            if only.get("status") == "OutOfService" and not location.get("open_24h"):
+            if (
+                only.get("status") == "OutOfService"
+                and not location.get("open_24h")
+                and is_open_now(location.get("opening_times")) is False
+            ):
                 return localized_site_status("closed", self._hass_ref)
             return localized_status(only.get("status"), self._hass_ref)
         status = site_status(location)
